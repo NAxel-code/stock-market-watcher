@@ -99,8 +99,18 @@ export const fetchStockQuote = (ticker: string): Promise<StockQuote> =>
 export const fetchStockHistory = (ticker: string, period: Period): Promise<StockHistory> =>
   apiFetch<StockHistory>(`/api/v1/stocks/${encodeURIComponent(ticker)}/history?period=${period}`)
 
-export const fetchStockDesk = (ticker: string): Promise<StockDeskResponse> =>
-  apiFetch<StockDeskResponse>(`/api/v1/stocks/${encodeURIComponent(ticker)}/desk`)
+export const fetchStockDesk = (ticker: string, accountEquity?: number): Promise<StockDeskResponse> => {
+  const qs = accountEquity && accountEquity > 0 ? `?account_equity=${encodeURIComponent(accountEquity)}` : ''
+  return apiFetch<StockDeskResponse>(`/api/v1/stocks/${encodeURIComponent(ticker)}/desk${qs}`)
+}
+
+export const fetchStockBacktest = (
+  ticker: string,
+  period: '1y' | '2y' | '5y' = '2y'
+): Promise<import('@/types/stock').BacktestResponse> =>
+  apiFetch<import('@/types/stock').BacktestResponse>(
+    `/api/v1/stocks/${encodeURIComponent(ticker)}/backtest?period=${period}`
+  )
 
 export const fetchBatchQuotes = (tickers: string[]): Promise<StockQuote[]> =>
   apiFetch<StockQuote[]>(`/api/v1/stocks/batch?tickers=${tickers.join(',')}`)

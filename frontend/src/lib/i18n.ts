@@ -69,7 +69,7 @@ export const translations = {
     estimatedTotal: 'Estimated Total',
     cashBalance: 'Virtual Cash',
     executeOrder: 'Execute Simulated Order',
-    institutionalImpact: 'Institutional Impact Analysis (Almgren-Chriss)',
+    institutionalImpact: 'Estimated Price Impact',
     retailOrderNotice: 'Standard Retail Order: Zero Price Impact',
   },
   id: {
@@ -140,7 +140,7 @@ export const translations = {
     estimatedTotal: 'Estimasi Total Nilai',
     cashBalance: 'Saldo Virtual',
     executeOrder: 'Eksekusi Simulasi Pesanan',
-    institutionalImpact: 'Analisis Dampak Institusional (Almgren-Chriss)',
+    institutionalImpact: 'Estimasi Dampak Harga',
     retailOrderNotice: 'Pesanan Ritel Standar: Tanpa Dampak Harga',
   },
 } as const

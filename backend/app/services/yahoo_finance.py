@@ -672,7 +672,28 @@ def get_all_market_statuses() -> MarketStatusResponse:
     )
 
 
-def get_technical_desk(ticker: str) -> AnalysisDeskResponse:
+def _fetch_local_benchmark_history(ticker: str, period: str = "1y") -> tuple[str, str, Any]:
+    """Fetch local market index history with regional ETF fallback (never cross-assign US index to SGX/IDX)."""
+    upper = ticker.upper()
+    if upper.endswith(".JK"):
+        candidates = [("^JKSE", "IHSG (IDX)"), ("EIDO", "iShares MSCI Indonesia ETF (IDX Proxy)")]
+    elif upper.endswith(".SI"):
+        candidates = [("^STI", "Straits Times Index (SGX)"), ("ES3.SI", "SPDR Straits Times Index ETF (SGX Proxy)")]
+    else:
+        candidates = [("^GSPC", "S&P 500")]
+
+    for symbol, name in candidates:
+        try:
+            b_hist = yf.Ticker(symbol).history(period=period, interval="1d")
+            if b_hist is not None and not b_hist.empty and len(b_hist) >= 20:
+                return symbol, name, b_hist
+        except Exception as bench_err:
+            logger.debug("Failed to fetch benchmark %s: %s", symbol, bench_err)
+
+    return candidates[0][0], candidates[0][1], None
+
+
+def get_technical_desk(ticker: str, account_equity: float | None = None) -> AnalysisDeskResponse:
     """Get institutional technical desk analysis report for ticker."""
     cache_key = ticker.upper()
     try:
@@ -681,24 +702,7 @@ def get_technical_desk(ticker: str) -> AnalysisDeskResponse:
         if hist.empty or len(hist) < 5:
             raise StockNotFoundError(cache_key)
 
-        is_idx = cache_key.endswith(".JK")
-        is_sgx = cache_key.endswith(".SI")
-
-        if is_idx:
-            bench_symbol = "^JKSE"
-            bench_name = "IHSG (IDX)"
-        elif is_sgx:
-            bench_symbol = "^STI"
-            bench_name = "Straits Times Index (SGX)"
-        else:
-            bench_symbol = "^GSPC"
-            bench_name = "S&P 500"
-
-        try:
-            bench_hist = yf.Ticker(bench_symbol).history(period="3mo", interval="1d")
-        except Exception as bench_err:
-            logger.debug("Failed to fetch benchmark %s: %s", bench_symbol, bench_err)
-            bench_hist = None
+        bench_symbol, bench_name, bench_hist = _fetch_local_benchmark_history(cache_key, period="1y")
 
         quote = get_quote(cache_key)
         return generate_technical_desk_report(
@@ -709,12 +713,42 @@ def get_technical_desk(ticker: str) -> AnalysisDeskResponse:
             currency=quote.currency,
             benchmark_name=bench_name,
             benchmark_ticker=bench_symbol,
+            account_equity=account_equity,
         )
     except StockNotFoundError:
         raise
     except Exception as exc:
         logger.error("Failed to generate technical desk report for %s: %s", ticker, exc)
         raise ExternalAPIError(f"Failed to generate technical desk analysis for {ticker}") from exc
+
+
+def get_technical_desk_backtest(
+    ticker: str,
+    period: str = "2y",
+    initial_capital: float = 100_000.0,
+) -> Any:
+    """Run walk-forward zero-lookahead backtest of Technical Desk signals vs local benchmark."""
+    from app.services.technical_desk import run_technical_desk_backtest
+
+    cache_key = ticker.upper()
+    try:
+        t = yf.Ticker(cache_key)
+        hist = t.history(period=period, interval="1d")
+        if hist.empty or len(hist) < 70:
+            raise StockNotFoundError(cache_key)
+
+        _, _, bench_hist = _fetch_local_benchmark_history(cache_key, period=period)
+        return run_technical_desk_backtest(
+            ticker=cache_key,
+            df=hist,
+            benchmark_df=bench_hist,
+            initial_capital=initial_capital,
+        )
+    except StockNotFoundError:
+        raise
+    except Exception as exc:
+        logger.error("Failed to run technical desk backtest for %s: %s", ticker, exc)
+        raise ExternalAPIError(f"Failed to run backtest for {ticker}") from exc
 
 
 FX_PAIRS = [

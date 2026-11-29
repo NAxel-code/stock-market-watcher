@@ -2,6 +2,7 @@ from fastapi import APIRouter, Query, Response
 
 from app.models.schemas import (
     AnalysisDeskResponse,
+    BacktestResponse,
     StockHistoryResponse,
     StockQuoteResponse,
     StockSearchResult,
@@ -51,7 +52,27 @@ def get_history(
 
 
 @router.get("/{ticker}/desk", response_model=AnalysisDeskResponse)
-def get_technical_desk(ticker: str, response: Response) -> AnalysisDeskResponse:
+def get_technical_desk(
+    ticker: str,
+    response: Response,
+    account_equity: float | None = Query(default=None, gt=0, description="Account equity for 1%-risk position sizing"),
+) -> AnalysisDeskResponse:
     """Get institutional technical desk analysis report for ticker."""
     response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300, stale-while-revalidate=600"
-    return yf_service.get_technical_desk(ticker.upper())
+    return yf_service.get_technical_desk(ticker.upper(), account_equity=account_equity)
+
+
+@router.get("/{ticker}/backtest", response_model=BacktestResponse)
+def get_technical_desk_backtest(
+    ticker: str,
+    response: Response,
+    period: str = Query(default="2y", pattern="^(1y|2y|5y)$"),
+    initial_capital: float = Query(default=100_000.0, gt=0),
+) -> BacktestResponse:
+    """Run zero-lookahead walk-forward backtest of Technical Desk signals vs local benchmark."""
+    response.headers["Cache-Control"] = "public, max-age=600, s-maxage=600"
+    return yf_service.get_technical_desk_backtest(
+        ticker.upper(),
+        period=period,
+        initial_capital=initial_capital,
+    )

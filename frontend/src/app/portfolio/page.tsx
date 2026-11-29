@@ -48,7 +48,7 @@ function createHoldingId(): string {
 
 export default function PortfolioPage() {
   const { language, displayCurrency, user } = useUIStore()
-  const baseCurrency = displayCurrency === 'NATIVE' ? 'SGD' : displayCurrency
+  const baseCurrency = displayCurrency === 'NATIVE' ? 'USD' : displayCurrency
 
   const [holdings, setHoldings] = useState<PortfolioHoldingItem[]>([])
   const [analysis, setAnalysis] = useState<PortfolioAnalysisResponse | null>(null)
@@ -328,23 +328,23 @@ export default function PortfolioPage() {
                 </div>
               </div>
 
-              {/* Performance Attribution: From Stocks */}
+              {/* Stock vs FX Split: From Stocks */}
               <div className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226]">
                 <div className="flex items-center justify-between text-xs mb-1">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-[#71717a]">
                     {language === 'id' ? 'DARI SAHAM' : 'FROM STOCKS'}
                   </span>
-                  <span className="text-[9px] font-mono text-[#a1a1aa] font-semibold">{language === 'id' ? 'Atribusi' : 'Attribution'}</span>
+                  <span className="text-[9px] font-mono text-[#a1a1aa] font-semibold">{language === 'id' ? 'Saham vs Valas' : 'Stock vs. FX'}</span>
                 </div>
                 <p className="text-2xl font-bold font-mono text-emerald-400">
                   +{((analysis.total_stock_move_pnl_base / (analysis.total_cost_base || 1)) * 100).toFixed(1)}%
                 </p>
                 <div className="text-[10px] font-mono text-[#71717a] mt-1.5 pt-1.5 border-t border-[#222226] truncate">
-                  {language === 'id' ? 'Atribusi Kinerja · Alpha saham' : 'Performance Attribution · Stock alpha'}
+                  {language === 'id' ? 'Pemisahan Saham vs. Valas · Gerak Saham' : 'Stock vs. FX Split · Stock Move'}
                 </div>
               </div>
 
-              {/* Performance Attribution: From FX */}
+              {/* Stock vs FX Split: From FX (excluding fees) */}
               <div className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226]">
                 <div className="flex items-center justify-between text-xs mb-1">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-[#71717a]">
@@ -357,7 +357,9 @@ export default function PortfolioPage() {
                   {((analysis.total_fx_move_pnl_base / (analysis.total_cost_base || 1)) * 100).toFixed(1)}%
                 </p>
                 <div className="text-[10px] font-mono text-[#71717a] mt-1.5 pt-1.5 border-t border-[#222226] truncate">
-                  {language === 'id' ? 'Dampak valas atas modal dasar' : 'USD/SGD impact over period'}
+                  {language === 'id'
+                    ? `Dampak valas murni (Biaya: ${formatCurrency(analysis.total_fees_base || 0, baseCurrency)})`
+                    : `Pure FX move (Fees: ${formatCurrency(analysis.total_fees_base || 0, baseCurrency)})`}
                 </div>
               </div>
             </section>
@@ -814,6 +816,13 @@ export default function PortfolioPage() {
                                 title="30% US Withholding Tax on Dividends"
                               >
                                 30% WHT
+                              </span>
+                            ) : p.id_withholding_tax_applied ? (
+                              <span
+                                className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30"
+                                title="Indonesian Dividend Withholding Tax"
+                              >
+                                {p.dividend_tax_rate_pct ?? 20}% ID WHT
                               </span>
                             ) : p.holding.country === 'IE' ? (
                               <span

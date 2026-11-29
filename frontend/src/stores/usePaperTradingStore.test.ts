@@ -6,12 +6,38 @@ describe('usePaperTradingStore', () => {
     usePaperTradingStore.getState().resetAccount()
   })
 
-  it('initializes with default starting balances', () => {
+  it('initializes with default starting balances including SGD', () => {
     const state = usePaperTradingStore.getState()
     expect(state.cashBalanceIDR).toBe(100_000_000)
     expect(state.cashBalanceUSD).toBe(10_000)
+    expect(state.cashBalanceSGD).toBe(10_000)
     expect(state.positions).toEqual([])
     expect(state.history).toEqual([])
+  })
+
+  it('applies 0% fee for US trades, 0.08% for SGX trades with 2-decimal precision, and 0.15% for IDX', () => {
+    const store = usePaperTradingStore.getState()
+    // US trade: $0 fee
+    store.openPosition({
+      ticker: 'AAPL',
+      side: 'BUY',
+      shares: 10,
+      entryPrice: 100,
+      currentPrice: 100,
+      currency: 'USD',
+    })
+    expect(usePaperTradingStore.getState().cashBalanceUSD).toBe(9_000)
+
+    // SGX trade: S$1,000 * 0.08% = S$0.80 (not rounded to whole dollar!)
+    store.openPosition({
+      ticker: 'D05.SI',
+      side: 'BUY',
+      shares: 100,
+      entryPrice: 10,
+      currentPrice: 10,
+      currency: 'SGD',
+    })
+    expect(usePaperTradingStore.getState().cashBalanceSGD).toBeCloseTo(10_000 - 1_000.8, 2)
   })
 
   it('opens a simulated BUY position for IDR stock deducting capital and fee', () => {

@@ -155,11 +155,13 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
           {data && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <div className="rounded bg-[#09090b] p-2.5 border border-[#222226]">
-                <span className="text-[#71717a] text-[10px] font-mono block uppercase">Noise Neutralized</span>
-                <span className="font-mono font-bold text-sm text-amber-400">
-                  {data.noise_count} / {data.tickers.length} Factors
+                <span className="text-[#71717a] text-[10px] font-mono block uppercase">Return Alignment</span>
+                <span className="font-mono font-bold text-sm text-[#f4f4f5] uppercase">
+                  {data.frequency_used || 'daily'}
                 </span>
-                <span className="text-[9px] text-[#52525b] font-mono block truncate">Shrunk to constant trace</span>
+                <span className="text-[9px] text-[#52525b] font-mono block truncate">
+                  {data.is_mixed_timezone ? 'Weekly Fri-aligned (mixed TZ)' : 'Same-timezone daily'}
+                </span>
               </div>
 
               <div className="rounded bg-[#09090b] p-2.5 border border-[#222226]">
@@ -175,7 +177,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
                 <span className="font-mono font-bold text-sm text-[#f4f4f5]">
                   {data.lambda_plus.toFixed(2)}
                 </span>
-                <span className="text-[9px] text-[#52525b] font-mono block truncate">&sigma;&sup2;(1 + &radic;(N/T))&sup2;</span>
+                <span className="text-[9px] text-[#52525b] font-mono block truncate">RMT threshold (best for N&gt;50)</span>
               </div>
 
               <div className="rounded bg-[#09090b] p-2.5 border border-[#222226]">
@@ -183,7 +185,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
                 <span className="font-mono font-bold text-sm text-[#f4f4f5]">
                   {data.signal_count <= 1 ? 'Single Cluster' : `${data.signal_count} Sub-clusters`}
                 </span>
-                <span className="text-[9px] text-[#52525b] font-mono block truncate">Diversification health</span>
+                <span className="text-[9px] text-[#52525b] font-mono block truncate">Default: Raw empirical matrix</span>
               </div>
             </div>
           )}

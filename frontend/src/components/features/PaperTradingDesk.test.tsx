@@ -53,11 +53,11 @@ describe('PaperTradingDesk component', () => {
       />
     )
 
-    const sellButton = screen.getByRole('button', { name: /SELL/i })
+    const sellButton = screen.getByText('SELL')
     fireEvent.click(sellButton)
     expect(screen.getByText(/Execute Simulated SELL/i)).toBeInTheDocument()
 
-    const buyButton = screen.getByRole('button', { name: /BUY/i })
+    const buyButton = screen.getByText('BUY')
     fireEvent.click(buyButton)
     expect(screen.getByText(/Execute Simulated BUY/i)).toBeInTheDocument()
   })

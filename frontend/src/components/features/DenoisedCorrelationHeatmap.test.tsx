@@ -35,7 +35,9 @@ const mockCorrelationData = {
   lambda_plus: 2.41,
   signal_count: 2,
   noise_count: 2,
-  interpretation: 'Filtered 2 noise factors out of 4 total asset dimensions.',
+  frequency_used: 'weekly',
+  is_mixed_timezone: true,
+  interpretation: 'Weekly (Fri-aligned) returns used for mixed-timezone markets.',
 }
 
 describe('DenoisedCorrelationHeatmap component', () => {
@@ -65,7 +67,8 @@ describe('DenoisedCorrelationHeatmap component', () => {
 
     // Diagnostics
     expect(screen.getByText(/RMT Portfolio Correlation Matrix/i)).toBeInTheDocument()
-    expect(screen.getByText(/2 \/ 4 Factors/i)).toBeInTheDocument()
+    expect(screen.getByText(/Return Alignment/i)).toBeInTheDocument()
+    expect(screen.getByText('weekly')).toBeInTheDocument()
     expect(screen.getByText(/2 Drivers/i)).toBeInTheDocument()
     expect(screen.getByText('2.41')).toBeInTheDocument()
 

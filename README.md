@@ -16,8 +16,8 @@
 [![Styling](https://img.shields.io/badge/Design-Obsidian%20Vault%20Minimalist-07080A)](https://tailwindcss.com)
 [![TypeScript](https://img.shields.io/badge/Language-TypeScript%205-3178C6?logo=typescript)](https://www.typescriptlang.org)
 [![Charts](https://img.shields.io/badge/Charts-Lightweight--Charts%20v5-blue?logo=tradingview)](https://tradingview.github.io/lightweight-charts/)
-[![Vitest](https://img.shields.io/badge/Vitest-90%20Passed%20(100%25)-green?logo=vitest)](https://vitest.dev)
-[![Pytest](https://img.shields.io/badge/Pytest-57%20Passed%20(100%25)-green?logo=pytest)](https://pytest.org)
+[![Vitest](https://img.shields.io/badge/Vitest-114%20Passed%20(100%25)-green?logo=vitest)](https://vitest.dev)
+[![Pytest](https://img.shields.io/badge/Pytest-83%20Passed%20(100%25)-green?logo=pytest)](https://pytest.org)
 [![E2E Testing](https://img.shields.io/badge/Playwright-5%20Stages%20Passed-45ba4b?logo=playwright)](https://playwright.dev)
 [![Database](https://img.shields.io/badge/Database-Supabase-3ECF8E?logo=supabase)](https://supabase.com)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel%20Production-success?logo=vercel&logoColor=white)](https://stock-market-watcher-lemon.vercel.app)
@@ -27,37 +27,24 @@
 
 ## 📸 Latest Terminal UI Showcase & Live Captures
 
-Below are authentic screenshot captures from the live StockPulse interface:
+Below are fresh screenshot captures from the live StockPulse production deployment (`https://stock-market-watcher-lemon.vercel.app`):
 
-### 1. 🕯️ Technical Indicator Tray & Dynamic Price Lines (TradingView Canvas)
-Interactive charting featuring a 1-click **Indicator Tray** (**EMA 9**, **EMA 21**, **SMA 20**, **EMA 50**, **EMA 200**, **Bollinger Bands**, **VWAP**, **Volume**), expanded theater canvas mode, and dynamic horizontal price lines for active simulated orders (**Entry**, **Take Profit**, **Stop Loss**).
-
-| Indicator Tray & Candlestick Canvas | Dynamic Price Lines Overlay (TP / SL) |
+### 1. 🖥️ Quant Terminal Dashboard & Stock Detail (TradingView Canvas)
+| Terminal Dashboard (US, SGX & IDX) | Stock Detail & Technical Chart (`NVDA`) |
 | :---: | :---: |
-| ![Indicators Chart](./docs/screenshots/webapp_test_indicators_chart.png) | ![Simulated Lines Chart](./docs/screenshots/webapp_test_chart_with_sim_lines.png) |
+| ![Terminal Dashboard](./docs/screenshots/homepage-dark.png) | ![Stock Detail](./docs/screenshots/stock-detail.png) |
 
 ---
 
-### 2. 💼 Paper Trading Execution Desk & Portfolio Telemetry
-Simulated execution environment with real-time portfolio telemetry, market & limit order tickets, BEI Fraksi Harga auto-snapping, 1-click target import from the Technical Desk, and position trimming.
-
-![Paper Trading Desk](./docs/screenshots/webapp_test_paper_trading.png)
-
----
-
-### 3. 🌟 Interactive Spotlight Tour & Onboarding
-Live in-DOM guided walkthrough anchored dynamically over active elements via React Portals, featuring a true cutout spotlight, floating popover cards, and full keyboard navigation (<kbd>Esc</kbd>, <kbd>→</kbd>, <kbd>←</kbd>).
-
-| Step 1: Real-Time Market Status Ribbon | Step 2: Command Palette Ticker Search |
+### 2. 💼 Paper Trading Execution Desk & Multi-Asset Portfolio
+| Paper Trading Desk (`BBCA.JK`) | Multi-Asset Portfolio & Tax Tracker |
 | :---: | :---: |
-| ![Spotlight Tour - Step 1](./docs/screenshots/spotlight-tour.png) | ![Spotlight Tour - Step 2](./docs/screenshots/spotlight-tour-step2.png) |
+| ![Paper Trading Desk](./docs/screenshots/webapp_test_paper_trading.png) | ![Portfolio Tracker](./docs/screenshots/portfolio-live.png) |
 
 ---
 
-### 4. 🔍 Instant Command Palette (<kbd>Cmd+K</kbd> / <kbd>Ctrl+K</kbd>)
-Fast keyboard-first search with auto-complete, exchange badges, and instant detection of US vs IDX (.JK) equities.
-
-![Command Palette](./docs/screenshots/command-palette.png)
+### 3. 🌍 Global Markets Intelligence Screen
+![Markets Screen](./docs/screenshots/markets-live.png)
 
 ---
 
@@ -65,7 +52,8 @@ Fast keyboard-first search with auto-complete, exchange badges, and instant dete
 
 ### 💼 1. Paper Trading Simulator Desk
 Zero-risk execution suite designed to test real-market strategies with authentic exchange mechanics:
-- **Virtual Account Telemetry**: Starting capital of **Rp 100,000,000** for Indonesian stocks and **$10,000** for US equities, tracking Portfolio Equity, Available Cash, Unrealized P&L, and Realized P&L.
+- **Virtual Account Telemetry**: Starting capital of **Rp 100,000,000** (IDR), **$10,000** (USD), and **S$10,000** (SGD), tracking Portfolio Equity, Available Cash, Unrealized P&L, and Realized P&L.
+- **Market-Specific Broker Fees**: **0%** for US equities, **0.08%** for SGX (`.SI`), and **0.15% buy / 0.25% sell** for IDX (`.JK`), with 2-decimal precision for USD/SGD.
 - **Order Execution Ticket**: Supports **BUY (Long)** and **SELL (Short / Exit)** with **Market Orders** and **Limit Orders**.
 - **BEI Fraksi Harga Snapping**: Automatically snaps order prices to official Bursa Efek Indonesia tick sizes (Rp 1, 2, 5, 10, 25/tick) with 1-click `-1T` / `+1T` stepping buttons.
 - **Quick Lot Allocation**: 1-click presets for lot sizing (1, 5, 10, 25, 50, 100 Lots) and portfolio cash allocation (`25% Cash`, `50% Cash`).
@@ -99,12 +87,11 @@ Powered by TradingView's high-performance HTML5 canvas engine (`lightweight-char
 
 ### 🏛️ 3. Institutional Technical Analysis Desk (PRO Tab)
 Algorithmic technical intelligence engine built on classical quantitative trading principles:
-- **Stan Weinstein 4-Stage Analysis**: Classifies market phases into **Stage 1 (Accumulation / Base)**, **Stage 2 (Markup / Bull Run)**, **Stage 3 (Distribution / Top)**, or **Stage 4 (Capitulation / Downtrend)** with directional bias and confidence score.
-- **Market Structure & Swing Pivots**: Identifies higher highs / higher lows (HH-HL) vs lower highs / lower lows (LH-LL), nearest dynamic support & resistance levels, 300-day peak drawdown, and 20/50/200-day Moving Average stack alignment.
-- **Volume Spread Analysis (VSA)**: Detects institutional footprint including 20-day up/down volume participation ratio, volume surge multipliers, selling climaxes, stopping volume, and supply absorption.
-- **Momentum Suite**: Combines RSI (14-period), MACD (line, signal, histogram), Average Directional Index (ADX 14 trend strength), Stochastic Oscillator (%K, %D), and Chaikin Money Flow (CMF 20 institutional accumulation/distribution).
-- **Probabilistic Scenario Projections**: Calculates mathematical probabilities for **Bullish Breakout**, **Base Case Consolidation**, and **Bearish Breakdown** with specific trigger conditions and price targets.
-- **Actionable Institutional Trade Plan**: Produces clear verdicts (**Buy on Breakout**, **Buy on Weakness**, **Take Profit**, **Hold**, **Avoid**) alongside calculated buy zones, stop-loss levels, Target 1 & Target 2 milestones, Risk/Reward ratios, and psychological guardrails.
+- **Stan Weinstein 4-Stage Analysis + Uptrend Pullback & Stage 0**: Classifies market phases into **Stage 1 (Base)**, **Stage 2 (Markup / Uptrend Pullback)**, **Stage 3 (Distribution)**, **Stage 4 (Markdown)**, or **Stage 0 (Unclear -> `NO SIGNAL`)** with data-driven descriptions.
+- **Causal Swing Pivots & Market Structure**: Zero-lookahead `i + 5` confirmed swing highs/lows (`HH-HL` / `LH-LL`), dynamic support & resistance, 300-day peak drawdown, and 20/50/200-day Moving Average alignment.
+- **Volume Spread Analysis (VSA) & Momentum**: 20-day up/down volume ratio, volume surge multipliers, selling climaxes, stopping volume, absorption, RSI (14), MACD (12, 26, 9), ADX (14), Stochastic, and CMF (20).
+- **5-Pillar Evidence Scores & Volatility-Scaled Scenarios**: Uncalibrated multi-pillar evidence scores and 20-bar price targets scaled by realized 20-day volatility ($\sigma_{20\text{d}}\sqrt{20}$).
+- **ATR Trade Plan, 1%-Risk Sizing & Walk-Forward Backtest**: Produces verdicts (**Buy on Breakout** requiring volume surge $\ge 1.5\text{x}$ and positive relative strength, **Buy on Weakness**, **Take Profit**, **Hold**, **Avoid**, **No Signal**) with `1.5× ATR` stops, lot-rounded `1%`-risk sizing (8% cap), and a **2-Year Walk-Forward Backtester** (`/api/v1/stocks/{ticker}/backtest`).
 
 ---
 

@@ -2,20 +2,22 @@
 
 Implements Stan Weinstein 4-Stage Analysis, Market Structure (HH-HL / LH-LL),
 Volume Spread Analysis (VSA), Chaikin Money Flow (CMF), Momentum Indicators,
-Conditional 3-Scenario Projections, and Actionable Trade Plans.
+Volatility-Scaled 3-Scenario Projections, ATR-Sized Actionable Trade Plans,
+1D Kalman Filter Market Sensitivity, RMT Correlation Matrix, and Walk-Forward Backtesting.
 """
 
 from datetime import datetime, timezone
 import logging
-from typing import Any
+import math
 
 from cachetools import TTLCache
 import numpy as np
 import pandas as pd
-import yfinance as yf
 
 from app.models.schemas import (
     AnalysisDeskResponse,
+    BacktestResponse,
+    BacktestTradeRecord,
     MarketStructure,
     MomentumMetrics,
     RelativeStrengthMetrics,
@@ -30,6 +32,17 @@ logger = logging.getLogger(__name__)
 
 # In-memory cache for technical desk reports (5-minute TTL)
 _desk_cache: TTLCache[str, AnalysisDeskResponse] = TTLCache(maxsize=100, ttl=300)
+
+
+def _normalize_date_index(series: pd.Series) -> pd.Series:
+    """Normalize a pandas Series index to tz-naive calendar dates for cross-market alignment."""
+    s = series.copy()
+    idx = pd.to_datetime(s.index)
+    if getattr(idx, "tz", None) is not None:
+        idx = idx.tz_localize(None)
+    s.index = idx.normalize()
+    s = s[~s.index.duplicated(keep="last")]
+    return s.sort_index()
 
 
 def calculate_sma(series: pd.Series, period: int) -> pd.Series:
@@ -49,11 +62,52 @@ def calculate_slope(series: pd.Series, lookback: int = 20) -> float:
     return round(((current_val - prev_val) / prev_val) * 100, 2)
 
 
+def calculate_atr(df: pd.DataFrame, period: int = 14) -> float:
+    """Calculate Wilder's Average True Range (ATR)."""
+    if len(df) < 2:
+        return round(float(df["Close"].iloc[-1]) * 0.02, 4) if len(df) == 1 else 0.0
+
+    high = df["High"].astype(float)
+    low = df["Low"].astype(float)
+    close = df["Close"].astype(float)
+    prev_close = close.shift(1)
+
+    tr = pd.concat(
+        [
+            high - low,
+            (high - prev_close).abs(),
+            (low - prev_close).abs(),
+        ],
+        axis=1,
+    ).max(axis=1)
+
+    eff_period = min(period, max(1, len(df) - 1))
+    atr_series = tr.ewm(alpha=1.0 / eff_period, adjust=False).mean()
+    atr_val = float(atr_series.iloc[-1])
+    if math.isnan(atr_val) or atr_val <= 0:
+        return round(float(close.iloc[-1]) * 0.02, 4)
+    return round(atr_val, 4)
+
+
+def calculate_realized_daily_vol(series: pd.Series, window: int = 20) -> float:
+    """Calculate realized daily return standard deviation (as decimal, e.g. 0.02)."""
+    clean = series.dropna().astype(float)
+    if len(clean) < 5:
+        return 0.02
+    rets = clean.pct_change().dropna().tail(window)
+    if len(rets) < 3:
+        return 0.02
+    vol = float(rets.std(ddof=1))
+    if math.isnan(vol) or vol <= 0:
+        return 0.015
+    return vol
+
+
 def calculate_cmf(df: pd.DataFrame, period: int = 20) -> float:
     """Calculate Chaikin Money Flow (CMF) over specified period."""
     if len(df) < period:
         period = max(1, len(df))
-    
+
     recent = df.tail(period)
     high = recent["High"].astype(float)
     low = recent["Low"].astype(float)
@@ -169,20 +223,26 @@ def calculate_stochastic(
 
 
 def detect_swing_pivots(
-    df: pd.DataFrame, window: int = 5
+    df: pd.DataFrame, window: int = 5, causal: bool = True
 ) -> tuple[list[float], list[float]]:
-    """Detect local swing highs and swing lows using rolling extrema."""
+    """Detect local swing highs and swing lows.
+
+    When `causal=True` (default), a pivot at bar `i` is only emitted once
+    all `window` confirmation bars after `i` have closed (`i + window < len(df)`),
+    preventing lookahead bias in historical walk-forward evaluations.
+    """
     highs = df["High"].values
     lows = df["Low"].values
     n = len(df)
-    
+
     swing_highs: list[float] = []
     swing_lows: list[float] = []
 
-    for i in range(window, n - window):
+    end_idx = n - window
+    for i in range(window, max(window, end_idx)):
         current_high = highs[i]
         current_low = lows[i]
-        
+
         is_pivot_high = all(current_high >= highs[i - j] for j in range(1, window + 1)) and all(
             current_high >= highs[i + j] for j in range(1, window + 1)
         )
@@ -195,7 +255,6 @@ def detect_swing_pivots(
         if is_pivot_low:
             swing_lows.append(float(current_low))
 
-    # If insufficient pivots detected due to short series, fallback to recent rolling min/max
     if not swing_highs:
         swing_highs = [float(df["High"].max())]
     if not swing_lows:
@@ -207,7 +266,7 @@ def detect_swing_pivots(
 def analyze_market_structure(df: pd.DataFrame) -> MarketStructure:
     """Analyze price swings, support/resistance pivots, and MA alignment."""
     current_close = float(df["Close"].iloc[-1])
-    swing_highs, swing_lows = detect_swing_pivots(df, window=5)
+    swing_highs, swing_lows = detect_swing_pivots(df, window=5, causal=True)
 
     # Resistances strictly above current price
     resistances_above = [sh for sh in swing_highs if sh > current_close * 1.005]
@@ -232,7 +291,7 @@ def analyze_market_structure(df: pd.DataFrame) -> MarketStructure:
 
     ma20 = round(float(ma20_series.dropna().iloc[-1]), 2) if not ma20_series.dropna().empty else current_close
     ma50 = round(float(ma50_series.dropna().iloc[-1]), 2) if not ma50_series.dropna().empty else current_close
-    
+
     if len(df) >= 200 and not ma200_series.dropna().empty:
         ma200 = round(float(ma200_series.dropna().iloc[-1]), 2)
         ma200_slope = calculate_slope(ma200_series, 20)
@@ -249,16 +308,16 @@ def analyze_market_structure(df: pd.DataFrame) -> MarketStructure:
 
         if recent_sh < prior_sh and recent_sl < prior_sl:
             trend_structure = "LH-LL"
-            trend_desc = "Lower Highs & Lower Lows (Active Downtrend)"
+            trend_desc = f"Lower Highs ({recent_sh:.2f} < {prior_sh:.2f}) & Lower Lows ({recent_sl:.2f} < {prior_sl:.2f})"
         elif recent_sh > prior_sh and recent_sl > prior_sl:
             trend_structure = "HH-HL"
-            trend_desc = "Higher Highs & Higher Lows (Active Uptrend)"
+            trend_desc = f"Higher Highs ({recent_sh:.2f} > {prior_sh:.2f}) & Higher Lows ({recent_sl:.2f} > {prior_sl:.2f})"
         else:
             trend_structure = "NEUTRAL"
-            trend_desc = "Mixed / Consolidating Pivots"
+            trend_desc = f"Mixed Pivots (Highs {prior_sh:.2f} -> {recent_sh:.2f}, Lows {prior_sl:.2f} -> {recent_sl:.2f})"
     else:
         trend_structure = "NEUTRAL"
-        trend_desc = "Consolidation / Base Range"
+        trend_desc = "Insufficient confirmed swing pivots for HH-HL / LH-LL structure"
 
     # Moving average stack
     if ma200 is not None:
@@ -269,7 +328,12 @@ def analyze_market_structure(df: pd.DataFrame) -> MarketStructure:
         else:
             ma_stack = "MIXED"
     else:
-        ma_stack = "BULLISH_ALIGNMENT" if current_close > ma20 > ma50 else "BEARISH_ALIGNMENT"
+        if current_close > ma20 > ma50:
+            ma_stack = "BULLISH_ALIGNMENT"
+        elif current_close < ma20 < ma50:
+            ma_stack = "BEARISH_ALIGNMENT"
+        else:
+            ma_stack = "MIXED"
 
     return MarketStructure(
         trend_structure=trend_structure,
@@ -291,36 +355,31 @@ def analyze_vsa(df: pd.DataFrame) -> VsaMetrics:
     recent_20 = df.tail(20)
     up_vol = float(recent_20[recent_20["Close"] >= recent_20["Open"]]["Volume"].sum())
     down_vol = float(recent_20[recent_20["Close"] < recent_20["Open"]]["Volume"].sum())
-    
+
     ratio = round(up_vol / max(1.0, down_vol), 2)
     if ratio > 1.25:
-        part_status = "Dominant Buying Pressure"
+        part_status = "Dominant Buying Volume"
     elif ratio < 0.80:
-        part_status = "Dominant Selling Pressure"
+        part_status = "Dominant Selling Volume"
     else:
-        part_status = "Balanced Participation"
+        part_status = "Balanced Volume"
 
-    # Volume surge on last bar compared to 20-bar SMA
     avg_vol_20 = float(recent_20["Volume"].mean())
     last_vol = float(df["Volume"].iloc[-1])
     surge_ratio = round(last_vol / max(1.0, avg_vol_20), 2)
 
-    # Spread analysis
     recent_spreads = recent_20["High"] - recent_20["Low"]
     avg_spread = float(recent_spreads.mean())
     last_spread = float(df["High"].iloc[-1] - df["Low"].iloc[-1])
     is_down_bar = bool(df["Close"].iloc[-1] < df["Open"].iloc[-1])
 
-    # Selling climax: volume surge > 2.2x on wide drop
     is_selling_climax = bool(surge_ratio >= 2.2 and is_down_bar and last_spread > avg_spread * 1.3)
 
-    # Stopping volume: high volume but narrow spread or long lower shadow after drop
     lower_shadow = float(min(df["Open"].iloc[-1], df["Close"].iloc[-1]) - df["Low"].iloc[-1])
     is_stopping_volume = bool(
         surge_ratio >= 1.7 and (last_spread < avg_spread * 0.85 or lower_shadow > last_spread * 0.5)
     )
 
-    # Absorption: high volume pressing into resistance without rejection
     is_absorption = bool(surge_ratio >= 1.6 and not is_down_bar and df["Close"].iloc[-1] >= df["Open"].iloc[-1])
 
     return VsaMetrics(
@@ -334,7 +393,7 @@ def analyze_vsa(df: pd.DataFrame) -> VsaMetrics:
 
 
 def classify_weinstein_stage(df: pd.DataFrame) -> StageInfo:
-    """Classify the Stan Weinstein 4-Stage market phase."""
+    """Classify the Stan Weinstein 4-Stage market phase with explicit pullback and unclear handling."""
     current_close = float(df["Close"].iloc[-1])
     ma20_series = calculate_sma(df["Close"], 20)
     ma50_series = calculate_sma(df["Close"], 50)
@@ -342,15 +401,15 @@ def classify_weinstein_stage(df: pd.DataFrame) -> StageInfo:
 
     ma20 = float(ma20_series.dropna().iloc[-1]) if not ma20_series.dropna().empty else current_close
     ma50 = float(ma50_series.dropna().iloc[-1]) if not ma50_series.dropna().empty else current_close
-    
+
     has_ma200 = len(df) >= 200 and not ma200_series.dropna().empty
     ma200 = float(ma200_series.dropna().iloc[-1]) if has_ma200 else ma50
     ma200_slope = calculate_slope(ma200_series, 20) if has_ma200 else calculate_slope(ma50_series, 20)
+    ma_label = "MA200" if has_ma200 else "MA50 (short history)"
 
     peak_300d = float(df["High"].tail(300).max())
     drawdown_pct = ((current_close - peak_300d) / peak_300d) * 100
 
-    # Weinstein Rules Classification
     # Stage 4: Markdown / Downtrend
     if current_close < ma200 and (ma200_slope <= 0.2 or current_close < ma50 < ma200):
         confidence = 90 if current_close < ma20 < ma50 < ma200 else 75
@@ -359,7 +418,10 @@ def classify_weinstein_stage(df: pd.DataFrame) -> StageInfo:
             stage_name="Stage 4 - Markdown / Downtrend",
             bias="BEARISH",
             confidence_pct=confidence,
-            description="Price is trading below key moving averages with negative trend slope. High probability of continued structural decline.",
+            description=(
+                f"Price ({current_close:.2f}) is below {ma_label} ({ma200:.2f}, 20d slope {ma200_slope:+.2f}%) "
+                f"and {drawdown_pct:.1f}% off its 300-day high ({peak_300d:.2f})."
+            ),
         )
 
     # Stage 2: Advancing / Markup
@@ -370,17 +432,36 @@ def classify_weinstein_stage(df: pd.DataFrame) -> StageInfo:
             stage_name="Stage 2 - Advancing / Markup",
             bias="BULLISH",
             confidence_pct=confidence,
-            description="Price in confirmed Stage 2 markup with rising moving averages and institutional accumulation. Trend favors long continuation.",
+            description=(
+                f"Price ({current_close:.2f}) is above rising {ma_label} ({ma200:.2f}, slope {ma200_slope:+.2f}%) "
+                f"and MA50 ({ma50:.2f})."
+            ),
         )
 
-    # Stage 1: Accumulation / Base
-    if abs(ma200_slope) < 0.6 and abs(current_close - ma200) / ma200 < 0.08 and drawdown_pct < -20.0:
+    # Stage 2 Pullback: Uptrend above rising MA200 that has dipped below MA50
+    if current_close > ma200 and ma200_slope >= 0.2 and current_close <= ma50:
+        return StageInfo(
+            stage_number=2,
+            stage_name="Stage 2 - Uptrend Pullback",
+            bias="BULLISH",
+            confidence_pct=70,
+            description=(
+                f"Price ({current_close:.2f}) remains above rising {ma_label} ({ma200:.2f}, slope {ma200_slope:+.2f}%) "
+                f"but has pulled back below MA50 ({ma50:.2f})."
+            ),
+        )
+
+    # Stage 1: Accumulation / Base (only after meaningful prior drawdown and flat long-term MA)
+    if abs(ma200_slope) < 0.6 and abs(current_close - ma200) / max(0.01, ma200) < 0.08 and drawdown_pct < -20.0:
         return StageInfo(
             stage_number=1,
             stage_name="Stage 1 - Accumulation / Base",
             bias="NEUTRAL",
             confidence_pct=70,
-            description="Price is oscillating sideways around a flattening long-term moving average following a prolonged downtrend. Volatility is contracting.",
+            description=(
+                f"Price ({current_close:.2f}) is oscillating within 8% of flattening {ma_label} ({ma200:.2f}, "
+                f"slope {ma200_slope:+.2f}%) after a {drawdown_pct:.1f}% drawdown."
+            ),
         )
 
     # Stage 3: Distribution / Top
@@ -390,89 +471,191 @@ def classify_weinstein_stage(df: pd.DataFrame) -> StageInfo:
             stage_name="Stage 3 - Distribution / Top",
             bias="BEARISH",
             confidence_pct=75,
-            description="Price is topping near cyclical highs with erratic volatility and failing upward momentum. Institutional distribution is suspected.",
+            description=(
+                f"Price ({current_close:.2f}) is within 15% of its 300-day peak ({peak_300d:.2f}) while "
+                f"sitting below MA50 ({ma50:.2f}) or facing flat {ma_label} slope ({ma200_slope:+.2f}%)."
+            ),
         )
 
-    # Default fallback to Base or Early Lifecycle
+    # Indeterminate / Unclear reading -> Stage 0 (NO SIGNAL, never a blind BUY)
     return StageInfo(
-        stage_number=1,
-        stage_name="Stage 1 - Base / Consolidation",
+        stage_number=0,
+        stage_name="Stage 0 - Unclear / Mixed Regime",
         bias="NEUTRAL",
-        confidence_pct=60,
-        description="Market is consolidating without an established long-term trend direction.",
+        confidence_pct=40,
+        description=(
+            f"Unclear regime: price ({current_close:.2f}) vs MA50 ({ma50:.2f}) and {ma_label} ({ma200:.2f}, "
+            f"slope {ma200_slope:+.2f}%) does not cleanly fit Stages 1-4."
+        ),
     )
 
 
-def generate_trade_plan(df: pd.DataFrame, stage: StageInfo) -> TradePlan:
-    """Generate an institutional actionable trade plan with entry, stop loss, and targets."""
+def _compute_position_size(
+    entry_price: float,
+    stop_loss: float,
+    account_equity: float,
+    ticker: str,
+    risk_pct: float = 0.01,
+    max_weight_pct: float = 0.08,
+) -> tuple[int, int, float]:
+    """Compute 1%-risk position size rounded to lot size and capped at 8% account weight."""
+    if account_equity <= 0 or entry_price <= 0 or stop_loss >= entry_price:
+        return 0, 0, 0.0
+
+    risk_per_share = max(0.01, entry_price - stop_loss)
+    max_risk_cash = account_equity * risk_pct
+    risk_shares = max_risk_cash / risk_per_share
+    cap_shares = (account_equity * max_weight_pct) / entry_price
+    target_shares = min(risk_shares, cap_shares)
+
+    upper = ticker.upper()
+    lot_size = 100 if (upper.endswith(".JK") or upper.endswith(".SI")) else 1
+    lots = int(target_shares // lot_size)
+    shares = lots * lot_size
+    pos_pct = round(((shares * entry_price) / account_equity) * 100.0, 2) if account_equity > 0 else 0.0
+    return shares, lots, pos_pct
+
+
+def generate_trade_plan(
+    df: pd.DataFrame,
+    stage: StageInfo,
+    vsa: VsaMetrics | None = None,
+    relative_strength: RelativeStrengthMetrics | None = None,
+    account_equity: float | None = None,
+    ticker: str = "",
+) -> TradePlan:
+    """Generate a volatility-adjusted, data-driven trade plan with 1%-risk position sizing."""
     current_price = round(float(df["Close"].iloc[-1]), 2)
     structure = analyze_market_structure(df)
+    vsa_metrics = vsa or analyze_vsa(df)
+    atr = calculate_atr(df, 14)
+    vol_20d = calculate_realized_daily_vol(df["Close"], 20)
     s = structure.nearest_support
     r = structure.nearest_resistance
 
+    # Default equity if caller didn't specify one
+    upper = ticker.upper()
+    if account_equity is None or account_equity <= 0:
+        equity = 100_000_000.0 if upper.endswith(".JK") else 10_000.0
+    else:
+        equity = float(account_equity)
+
+    # Reasonable 20-day volatility envelope for realistic target bounds
+    max_20d_upside = current_price * min(0.30, max(0.05, 1.5 * vol_20d * math.sqrt(20)))
+
+    if stage.stage_number == 0:
+        return TradePlan(
+            verdict="NO SIGNAL",
+            current_price=current_price,
+            buy_area_min=None,
+            buy_area_max=None,
+            stop_loss=None,
+            target_1=None,
+            target_2=None,
+            risk_reward_ratio="N/A",
+            atr_14=round(atr, 2),
+            recommended_shares=None,
+            recommended_lots=None,
+            position_size_pct=None,
+            risk_per_trade_pct=1.0,
+            account_equity_assumed=equity,
+            rationale=(
+                f"No actionable signal: trend structure is {structure.trend_structure} with price ({current_price}) "
+                f"between support {s} and resistance {r}. Wait for a clear Stage 2 breakout or base confirmation."
+            ),
+        )
+
     if stage.stage_number == 4:
-        # Avoid knife-catching in Stage 4
         return TradePlan(
             verdict="AVOID",
             current_price=current_price,
             buy_area_min=None,
             buy_area_max=None,
-            stop_loss=round(s * 0.95, 2),
-            target_1=round(r, 2),
-            target_2=round(r * 1.08, 2),
+            stop_loss=None,
+            target_1=None,
+            target_2=None,
             risk_reward_ratio="N/A",
+            atr_14=round(atr, 2),
+            recommended_shares=None,
+            recommended_lots=None,
+            position_size_pct=None,
+            risk_per_trade_pct=1.0,
+            account_equity_assumed=equity,
             rationale=(
-                f"Capital preservation priority: Asset is in Stage 4 Markdown with structural LH-LL lower lows. "
-                f"Do not catch falling knives until an established base forms above support {s}."
+                f"Capital preservation priority: Stage 4 Markdown with {structure.trend_structure} market structure "
+                f"and price ({current_price}) below MA50 ({structure.ma50})"
+                + (f" and MA200 ({structure.ma200})." if structure.ma200 is not None else ".")
+                + f" Avoid new longs until a base forms above support {s}."
             ),
         )
 
-    elif stage.stage_number == 2:
-        # Bullish Stage 2: Buy on Breakout or Weakness
-        if current_price >= r * 0.98:
-            verdict = "BUY ON BREAKOUT"
-            buy_min = round(r, 2)
-            buy_max = round(r * 1.02, 2)
-            stop_loss = round(r * 0.96, 2)
-            t1 = round(r + (r - s) * 0.618, 2)
-            t2 = round(r + (r - s) * 1.0, 2)
-        else:
-            verdict = "BUY ON WEAKNESS"
-            buy_min = round(s, 2)
-            buy_max = round((s + current_price) / 2, 2)
-            stop_loss = round(s * 0.96, 2)
-            t1 = round(r, 2)
-            t2 = round(r * 1.08, 2)
+    if stage.stage_number == 3:
+        # Trailing stop must sit strictly below current_price
+        raw_sl = min(structure.ma50 * 0.98, current_price - 1.5 * atr)
+        if raw_sl >= current_price or raw_sl <= 0:
+            raw_sl = max(0.01, current_price - 1.5 * atr)
+        stop_loss = round(raw_sl, 2)
+        if stop_loss >= current_price:
+            stop_loss = round(max(0.01, current_price * 0.96), 2)
 
-        risk = buy_max - stop_loss
-        reward = t1 - buy_max
-        rr_str = f"1:{round(reward / max(0.01, risk), 1)}" if risk > 0 and reward > 0 else "1:2.0"
-
+        t1 = round(r, 2) if r > current_price else None
         return TradePlan(
-            verdict=verdict,
+            verdict="TAKE PROFIT",
             current_price=current_price,
-            buy_area_min=buy_min,
-            buy_area_max=buy_max,
+            buy_area_min=None,
+            buy_area_max=None,
             stop_loss=stop_loss,
             target_1=t1,
-            target_2=t2,
-            risk_reward_ratio=rr_str,
+            target_2=None,
+            risk_reward_ratio="N/A",
+            atr_14=round(atr, 2),
+            recommended_shares=None,
+            recommended_lots=None,
+            position_size_pct=None,
+            risk_per_trade_pct=1.0,
+            account_equity_assumed=equity,
             rationale=(
-                f"Stage 2 Markup active: Accumulate on pullback near {buy_min}–{buy_max} or confirmed breakout above {r}. "
-                f"Risk is well-defined below swing support {stop_loss}."
+                f"Stage 3 Distribution warning ({structure.trend_structure} structure): protect gains with a "
+                f"trailing ATR stop at {stop_loss} (below current price {current_price}) and trim into strength."
             ),
         )
 
-    elif stage.stage_number == 1:
-        # Stage 1: Accumulate at base support
+    if stage.stage_number == 1:
+        # Stage 1 base: only actionable if CMF shows accumulation; otherwise HOLD/WAIT
+        cmf_val = calculate_cmf(df, 20)
+        if cmf_val < 0.05:
+            return TradePlan(
+                verdict="HOLD",
+                current_price=current_price,
+                buy_area_min=None,
+                buy_area_max=None,
+                stop_loss=None,
+                target_1=round(r, 2) if r > current_price else None,
+                target_2=None,
+                risk_reward_ratio="N/A",
+                atr_14=round(atr, 2),
+                recommended_shares=None,
+                recommended_lots=None,
+                position_size_pct=None,
+                risk_per_trade_pct=1.0,
+                account_equity_assumed=equity,
+                rationale=(
+                    f"Stage 1 Base ({structure.trend_structure}): building range between support {s} and resistance {r}, "
+                    f"but CMF ({cmf_val:+.2f}) does not yet confirm accumulation. Wait for breakout above {r}."
+                ),
+            )
+
         buy_min = round(s, 2)
-        buy_max = round(s * 1.02, 2)
-        stop_loss = round(s * 0.95, 2)
-        t1 = round(r, 2)
-        t2 = round(r * 1.10, 2)
+        buy_max = round(min(current_price, s + 0.5 * atr) if current_price > s else s * 1.02, 2)
+        if buy_max < buy_min:
+            buy_max = round(buy_min * 1.01, 2)
+        stop_loss = round(max(0.01, buy_min - 1.5 * atr), 2)
+        t1 = round(min(max(r, buy_max + 1.5 * atr), current_price + max_20d_upside), 2)
+        t2 = round(max(t1 + atr, current_price + 1.25 * max_20d_upside), 2)
         risk = buy_max - stop_loss
         reward = t1 - buy_max
-        rr_str = f"1:{round(reward / max(0.01, risk), 1)}" if risk > 0 and reward > 0 else "1:2.2"
+        rr_str = f"1:{round(reward / max(0.01, risk), 1)}" if risk > 0 and reward > 0 else "N/A"
+        shares, lots, pos_pct = _compute_position_size(buy_max, stop_loss, equity, ticker)
 
         return TradePlan(
             verdict="BUY ON WEAKNESS",
@@ -483,154 +666,262 @@ def generate_trade_plan(df: pd.DataFrame, stage: StageInfo) -> TradePlan:
             target_1=t1,
             target_2=t2,
             risk_reward_ratio=rr_str,
+            atr_14=round(atr, 2),
+            recommended_shares=shares,
+            recommended_lots=lots,
+            position_size_pct=pos_pct,
+            risk_per_trade_pct=1.0,
+            account_equity_assumed=equity,
             rationale=(
-                f"Stage 1 Accumulation: Base building in progress between {s} and {r}. "
-                f"Low-risk entry available near base support {buy_min} with stop at {stop_loss}."
+                f"Stage 1 Base with positive CMF ({cmf_val:+.2f}): support at {s}, resistance at {r}. "
+                f"ATR-based stop at {stop_loss} (1.5x ATR={atr:.2f}) sizes position at {pos_pct:.1f}% of equity for 1% risk."
             ),
         )
 
-    else:  # Stage 3
-        return TradePlan(
-            verdict="TAKE PROFIT",
-            current_price=current_price,
-            buy_area_min=None,
-            buy_area_max=None,
-            stop_loss=round(structure.ma50 * 0.98, 2),
-            target_1=round(r, 2),
-            target_2=round(r * 1.05, 2),
-            risk_reward_ratio="N/A",
-            rationale=(
-                f"Stage 3 Distribution warning: Heavy volume churning near cyclical highs. "
-                f"Tighten stops below {round(structure.ma50 * 0.98, 2)} and take partial profits into strength."
-            ),
-        )
+    # Stage 2 (Advancing / Markup or Uptrend Pullback)
+    rs_ok = relative_strength is None or relative_strength.alpha_pct > 0.0
+    vol_surge_ok = vsa_metrics.volume_surge_ratio >= 1.5
+    near_breakout = current_price >= r * 0.98
+
+    if near_breakout:
+        if rs_ok and vol_surge_ok:
+            verdict = "BUY ON BREAKOUT"
+            buy_min = round(r, 2)
+            buy_max = round(min(r * 1.02, r + 0.5 * atr), 2)
+            stop_loss = round(max(0.01, buy_min - 1.5 * atr), 2)
+            t1 = round(min(max(r + 1.5 * atr, buy_max + 2.0 * atr), current_price + max_20d_upside), 2)
+            t2 = round(max(t1 + atr, current_price + 1.35 * max_20d_upside), 2)
+            risk = buy_max - stop_loss
+            reward = t1 - buy_max
+            rr_str = f"1:{round(reward / max(0.01, risk), 1)}" if risk > 0 and reward > 0 else "N/A"
+            shares, lots, pos_pct = _compute_position_size(buy_max, stop_loss, equity, ticker)
+
+            return TradePlan(
+                verdict=verdict,
+                current_price=current_price,
+                buy_area_min=buy_min,
+                buy_area_max=buy_max,
+                stop_loss=stop_loss,
+                target_1=t1,
+                target_2=t2,
+                risk_reward_ratio=rr_str,
+                atr_14=round(atr, 2),
+                recommended_shares=shares,
+                recommended_lots=lots,
+                position_size_pct=pos_pct,
+                risk_per_trade_pct=1.0,
+                account_equity_assumed=equity,
+                rationale=(
+                    f"Confirmed Stage 2 Breakout ({structure.trend_structure}): volume surge {vsa_metrics.volume_surge_ratio:.2f}x "
+                    f"(>=1.5x) and positive benchmark relative return. ATR stop at {stop_loss} ({pos_pct:.1f}% size for 1% risk)."
+                ),
+            )
+        else:
+            # Near resistance without Weinstein volume + RS confirmation -> HOLD
+            missing = []
+            if not vol_surge_ok:
+                missing.append(f"volume surge {vsa_metrics.volume_surge_ratio:.2f}x < 1.5x")
+            if not rs_ok and relative_strength is not None:
+                missing.append(f"excess return {relative_strength.alpha_pct:+.2f}% <= 0%")
+            stop_loss = round(max(0.01, current_price - 1.5 * atr), 2)
+            return TradePlan(
+                verdict="HOLD",
+                current_price=current_price,
+                buy_area_min=None,
+                buy_area_max=None,
+                stop_loss=stop_loss,
+                target_1=round(min(r + atr, current_price + max_20d_upside), 2),
+                target_2=None,
+                risk_reward_ratio="N/A",
+                atr_14=round(atr, 2),
+                recommended_shares=None,
+                recommended_lots=None,
+                position_size_pct=None,
+                risk_per_trade_pct=1.0,
+                account_equity_assumed=equity,
+                rationale=(
+                    f"Stage 2 near resistance {r}, but breakout confirmation is incomplete ({', '.join(missing)}). "
+                    f"Hold existing positions with ATR trailing stop at {stop_loss}; wait for volume + RS confirmation."
+                ),
+            )
+
+    # Stage 2 pullback / entry on weakness toward support or MA50
+    verdict = "BUY ON WEAKNESS"
+    buy_min = round(s, 2)
+    buy_max = round((s + current_price) / 2.0, 2)
+    if buy_max < buy_min:
+        buy_max = round(buy_min * 1.01, 2)
+    stop_loss = round(max(0.01, buy_min - 1.5 * atr), 2)
+    t1 = round(min(max(r, buy_max + 1.5 * atr), current_price + max_20d_upside), 2)
+    t2 = round(max(t1 + atr, current_price + 1.35 * max_20d_upside), 2)
+    risk = buy_max - stop_loss
+    reward = t1 - buy_max
+    rr_str = f"1:{round(reward / max(0.01, risk), 1)}" if risk > 0 and reward > 0 else "N/A"
+    shares, lots, pos_pct = _compute_position_size(buy_max, stop_loss, equity, ticker)
+
+    return TradePlan(
+        verdict=verdict,
+        current_price=current_price,
+        buy_area_min=buy_min,
+        buy_area_max=buy_max,
+        stop_loss=stop_loss,
+        target_1=t1,
+        target_2=t2,
+        risk_reward_ratio=rr_str,
+        atr_14=round(atr, 2),
+        recommended_shares=shares,
+        recommended_lots=lots,
+        position_size_pct=pos_pct,
+        risk_per_trade_pct=1.0,
+        account_equity_assumed=equity,
+        rationale=(
+            f"{stage.stage_name} ({structure.trend_structure}): accumulate on pullback into {buy_min}-{buy_max} "
+            f"above support {s}. Volatility-adjusted stop at {stop_loss} (1.5x ATR={atr:.2f}) yields "
+            f"{pos_pct:.1f}% position size for 1% account risk."
+        ),
+    )
 
 
-def generate_scenarios(df: pd.DataFrame) -> list[ScenarioProjection]:
-    """Generate 3 conditional scenarios (Bullish, Bearish, Sideways) for the next 20 bars."""
+def generate_scenarios(
+    df: pd.DataFrame,
+    benchmark_df: pd.DataFrame | None = None,
+) -> list[ScenarioProjection]:
+    """Generate 3 conditional 20-bar scenarios with deduplicated evidence scores and vol-scaled targets."""
     current_price = float(df["Close"].iloc[-1])
     structure = analyze_market_structure(df)
     vsa = analyze_vsa(df)
     rsi = calculate_rsi(df["Close"])
     _, _, macd_hist = calculate_macd(df["Close"])
     cmf = calculate_cmf(df)
+    vol_20d = calculate_realized_daily_vol(df["Close"], 20)
 
     bull_factors: list[str] = []
     bear_factors: list[str] = []
     side_factors: list[str] = []
 
-    # Moving Average Stack & Slope
+    # Pillar 1: Long-Term Trend (MA200 position & slope)
     if structure.ma200 is not None:
-        if current_price > structure.ma200:
-            bull_factors.append("Price holding above 200-day Moving Average")
+        slope = structure.ma200_slope_pct or 0.0
+        if current_price > structure.ma200 and slope > 0.2:
+            bull_factors.append(f"Price ({current_price:.2f}) above rising MA200 ({structure.ma200:.2f}, {slope:+.2f}%)")
+        elif current_price < structure.ma200 and slope < -0.2:
+            bear_factors.append(f"Price ({current_price:.2f}) below declining MA200 ({structure.ma200:.2f}, {slope:+.2f}%)")
         else:
-            bear_factors.append("Price suppressed below 200-day Moving Average")
-        
-        if (structure.ma200_slope_pct or 0.0) > 0.3:
-            bull_factors.append("MA200 slope is rising (+0.3%+)")
-        elif (structure.ma200_slope_pct or 0.0) < -0.3:
-            bear_factors.append("MA200 slope is declining (-0.3%-)")
+            side_factors.append(f"MA200 ({structure.ma200:.2f}) slope is flat/mixed ({slope:+.2f}%)")
+    else:
+        if current_price > structure.ma50:
+            bull_factors.append(f"Price ({current_price:.2f}) holding above MA50 ({structure.ma50:.2f})")
         else:
-            side_factors.append("MA200 is flat and neutral")
+            bear_factors.append(f"Price ({current_price:.2f}) trading below MA50 ({structure.ma50:.2f})")
 
-    # Market Structure
+    # Pillar 2: Market Structure (Swings)
     if structure.trend_structure == "HH-HL":
-        bull_factors.append("Higher Highs & Higher Lows structural trend")
+        bull_factors.append(f"Bullish swing structure: {structure.trend_description}")
     elif structure.trend_structure == "LH-LL":
-        bear_factors.append("Lower Highs & Lower Lows active downtrend")
+        bear_factors.append(f"Bearish swing structure: {structure.trend_description}")
     else:
-        side_factors.append("Pivots forming horizontal consolidation range")
+        side_factors.append(f"Rangebound pivots between support {structure.nearest_support} and resistance {structure.nearest_resistance}")
 
-    # Money Flow & VSA
-    if cmf > 0.05:
-        bull_factors.append("Positive Chaikin Money Flow (Buying pressure)")
-    elif cmf < -0.05:
-        bear_factors.append("Negative Chaikin Money Flow (net capital outflow)")
+    # Pillar 3: Volume & Money Flow (CMF + VSA combined as 1 independent pillar)
+    if cmf >= 0.05 and vsa.up_down_volume_ratio_20d >= 1.15:
+        bull_factors.append(f"Positive volume flow (CMF {cmf:+.2f}, Up/Down Vol {vsa.up_down_volume_ratio_20d:.2f}x)")
+    elif cmf <= -0.05 and vsa.up_down_volume_ratio_20d <= 0.85:
+        bear_factors.append(f"Negative volume flow (CMF {cmf:+.2f}, Up/Down Vol {vsa.up_down_volume_ratio_20d:.2f}x)")
     else:
-        side_factors.append("Neutral money flow volume")
+        side_factors.append(f"Mixed volume flow (CMF {cmf:+.2f}, Up/Down Vol {vsa.up_down_volume_ratio_20d:.2f}x)")
 
-    if vsa.up_down_volume_ratio_20d > 1.2:
-        bull_factors.append(f"Dominant up-day buying volume (Ratio: {vsa.up_down_volume_ratio_20d})")
-    elif vsa.up_down_volume_ratio_20d < 0.8:
-        bear_factors.append(f"Dominant down-day selling volume (Ratio: {vsa.up_down_volume_ratio_20d})")
+    # Pillar 4: Momentum (RSI + MACD combined as 1 independent pillar)
+    if rsi > 52 and macd_hist > 0:
+        bull_factors.append(f"Positive momentum (RSI {rsi:.1f}, MACD hist {macd_hist:+.3f})")
+    elif rsi < 48 and macd_hist < 0:
+        bear_factors.append(f"Negative momentum (RSI {rsi:.1f}, MACD hist {macd_hist:+.3f})")
     else:
-        side_factors.append("Balanced volume distribution")
+        side_factors.append(f"Divergent/neutral momentum (RSI {rsi:.1f}, MACD hist {macd_hist:+.3f})")
 
-    # Momentum
-    if rsi > 52:
-        bull_factors.append(f"RSI in bullish expansion territory ({rsi})")
-    elif rsi < 45:
-        bear_factors.append(f"RSI under selling pressure ({rsi})")
+    # Pillar 5: Relative Strength vs Benchmark (if available)
+    if benchmark_df is not None and len(benchmark_df) >= 20 and len(df) >= 20:
+        s_ret = ((float(df["Close"].iloc[-1]) - float(df["Close"].iloc[-20])) / float(df["Close"].iloc[-20])) * 100
+        b_ret = ((float(benchmark_df["Close"].iloc[-1]) - float(benchmark_df["Close"].iloc[-20])) / float(benchmark_df["Close"].iloc[-20])) * 100
+        excess = round(s_ret - b_ret, 2)
+        if excess >= 2.0:
+            bull_factors.append(f"Outperforming local index by {excess:+.2f}% over 20 bars")
+        elif excess <= -2.0:
+            bear_factors.append(f"Underperforming local index by {excess:+.2f}% over 20 bars")
+        else:
+            side_factors.append(f"Tracking index closely ({excess:+.2f}% 20-bar spread)")
 
-    if macd_hist > 0:
-        bull_factors.append("MACD histogram showing positive momentum")
-    else:
-        bear_factors.append("MACD histogram showing negative momentum")
-
-    # Probability weighting based on evidence
+    # Evidence scores across independent pillars (sum = 100, NOT calibrated probabilities)
     n_bull = len(bull_factors)
     n_bear = len(bear_factors)
     n_side = max(1, len(side_factors))
     total_score = n_bull + n_bear + n_side
 
-    prob_bull = int(round((n_bull / total_score) * 100))
-    prob_bear = int(round((n_bear / total_score) * 100))
-    prob_side = 100 - (prob_bull + prob_bear)
+    score_bull = int(round((n_bull / total_score) * 100))
+    score_bear = int(round((n_bear / total_score) * 100))
+    score_side = 100 - (score_bull + score_bear)
 
-    # Sanity bounds to prevent 0 or >100
-    if prob_side < 10:
-        prob_side = 10
-        if prob_bear > prob_bull:
-            prob_bear -= 10
+    if score_side < 10:
+        diff = 10 - score_side
+        score_side = 10
+        if score_bear >= score_bull:
+            score_bear = max(5, score_bear - diff)
         else:
-            prob_bull -= 10
-    if prob_bull < 5:
-        prob_bull = 5
-        prob_bear = 100 - prob_side - prob_bull
-    if prob_bear < 5:
-        prob_bear = 5
-        prob_bull = 100 - prob_side - prob_bull
+            score_bull = max(5, score_bull - diff)
+    if score_bull < 5:
+        score_bull = 5
+    if score_bear < 5:
+        score_bear = 5
 
-    # Ensure exact sum of 100%
-    rem = 100 - (prob_bull + prob_bear + prob_side)
-    prob_side += rem
+    # Normalize to exact 100
+    total_norm = score_bull + score_bear + score_side
+    if total_norm != 100:
+        score_side += 100 - total_norm
 
     r = structure.nearest_resistance
     s = structure.nearest_support
 
-    target_bull = round(r + (r - s) * 0.5, 2)
-    target_bear = round(max(0.01, s - (r - s) * 0.5), 2)
+    # Volatility-scaled 20-bar targets: E[move_20d] ~= 1.25 * daily_vol * sqrt(20), bounded [3%, 35%]
+    expected_20d_move = min(0.35, max(0.03, 1.25 * vol_20d * math.sqrt(20)))
+    target_bull = round(current_price * (1.0 + expected_20d_move), 2)
+    target_bear = round(max(0.01, current_price * (1.0 - expected_20d_move)), 2)
+    target_side = round(min(target_bull * 0.98, max(target_bear * 1.02, (s + r) / 2.0)), 2)
 
     return [
         ScenarioProjection(
-            name="Bullish Rebound / Breakout",
+            name="Bullish Breakout / Continuation",
             direction="UP",
-            probability_pct=prob_bull,
+            probability_pct=score_bull,
+            evidence_score=score_bull,
+            is_calibrated_probability=False,
             trigger_condition=f"Daily close confirmed above resistance pivot {r}",
             price_target=target_bull,
             price_target_pct=round(((target_bull - current_price) / current_price) * 100, 2),
-            supporting_factors=bull_factors or ["Oversold technical bounce potential"],
-            opposing_factors=bear_factors or ["High overhead supply"],
+            supporting_factors=bull_factors or [f"No active bullish pillars; requires break above {r}"],
+            opposing_factors=bear_factors,
         ),
         ScenarioProjection(
             name="Bearish Continuation",
             direction="DOWN",
-            probability_pct=prob_bear,
-            trigger_condition=f"Breakdown and close below support pivot {s}",
+            probability_pct=score_bear,
+            evidence_score=score_bear,
+            is_calibrated_probability=False,
+            trigger_condition=f"Daily close below support pivot {s}",
             price_target=target_bear,
             price_target_pct=round(((target_bear - current_price) / current_price) * 100, 2),
-            supporting_factors=bear_factors or ["Bearish trend momentum"],
-            opposing_factors=bull_factors or ["Deep value buyers at support"],
+            supporting_factors=bear_factors or [f"No active bearish pillars; breakdown risk below {s}"],
+            opposing_factors=bull_factors,
         ),
         ScenarioProjection(
             name="Base Consolidation",
             direction="SIDEWAYS",
-            probability_pct=prob_side,
-            trigger_condition=f"Rangebound oscillation between support {s} and resistance {r}",
-            price_target=round((s + r) / 2, 2),
-            price_target_pct=round(((((s + r) / 2) - current_price) / current_price) * 100, 2),
-            supporting_factors=side_factors or ["Equilibrium between buyers and sellers"],
-            opposing_factors=["Impending macro catalyst breakout"],
+            probability_pct=score_side,
+            evidence_score=score_side,
+            is_calibrated_probability=False,
+            trigger_condition=f"Rangebound trading between support {s} and resistance {r}",
+            price_target=target_side,
+            price_target_pct=round(((target_side - current_price) / current_price) * 100, 2),
+            supporting_factors=side_factors,
+            opposing_factors=[f"Directional breakout above {r} or breakdown below {s}"],
         ),
     ]
 
@@ -638,34 +929,34 @@ def generate_scenarios(df: pd.DataFrame) -> list[ScenarioProjection]:
 def calculate_kalman_beta(
     stock_closes: pd.Series, benchmark_closes: pd.Series
 ) -> tuple[float, str, float]:
-    """Calculate dynamic beta and decoupling score using a 1D state-space Kalman Filter.
-
-    Model:
-        r_stock,t = beta_t * r_bench,t + v_t (Observation)
-        beta_t = beta_{t-1} + w_t (State transition / random walk drift)
-
-    Returns:
-        tuple[float, str, float]: (latest_kalman_beta, drift_status, decoupling_score_pct)
-    """
+    """Calculate dynamic beta and decoupling score using a date-aligned 1D state-space Kalman Filter."""
     if len(stock_closes) < 10 or len(benchmark_closes) < 10:
         return 1.0, "STABLE", 0.0
 
-    min_len = min(len(stock_closes), len(benchmark_closes))
-    s_sub = stock_closes.iloc[-min_len:].values.astype(float)
-    b_sub = benchmark_closes.iloc[-min_len:].values.astype(float)
+    # Date-align both series by calendar date so cross-market holidays do not misalign returns
+    s_norm = _normalize_date_index(stock_closes.astype(float))
+    b_norm = _normalize_date_index(benchmark_closes.astype(float))
+    aligned = pd.concat([s_norm.rename("stock"), b_norm.rename("bench")], axis=1).dropna()
 
-    # Returns
+    if len(aligned) < 10:
+        # Fallback if synthetic test series do not share calendar dates
+        min_len = min(len(stock_closes), len(benchmark_closes))
+        s_sub = stock_closes.iloc[-min_len:].values.astype(float)
+        b_sub = benchmark_closes.iloc[-min_len:].values.astype(float)
+    else:
+        s_sub = aligned["stock"].values.astype(float)
+        b_sub = aligned["bench"].values.astype(float)
+
     s_ret = np.diff(s_sub) / np.where(s_sub[:-1] == 0, 1.0, s_sub[:-1])
     b_ret = np.diff(b_sub) / np.where(b_sub[:-1] == 0, 1.0, b_sub[:-1])
 
     if len(s_ret) < 5 or float(np.std(b_ret)) == 0.0:
         return 1.0, "STABLE", 0.0
 
-    # 1D Kalman Filter Initialization
     beta_hat = 1.0
     p = 1.0
-    q = 1e-4  # process noise (beta drift rate)
-    r = 1e-3  # observation noise
+    q = 1e-4
+    r = 1e-3
 
     beta_history: list[float] = []
     residuals: list[float] = []
@@ -674,26 +965,21 @@ def calculate_kalman_beta(
         x_t = float(b_ret[t])
         y_t = float(s_ret[t])
 
-        # Predict
         beta_pred = beta_hat
         p_pred = p + q
 
-        # Innovation
         e_t = y_t - x_t * beta_pred
         residuals.append(e_t)
         s_t = (x_t ** 2) * p_pred + r
 
-        # Kalman gain
         k_t = (p_pred * x_t) / s_t if s_t > 0 else 0.0
 
-        # Update
         beta_hat = beta_pred + k_t * e_t
         p = (1.0 - k_t * x_t) * p_pred
         beta_history.append(beta_hat)
 
     final_beta = round(float(beta_hat), 2)
 
-    # Beta drift assessment: comparing latest vs 10 periods ago
     if len(beta_history) >= 10:
         prev_beta = beta_history[-10]
         if final_beta - prev_beta > 0.15:
@@ -705,7 +991,6 @@ def calculate_kalman_beta(
     else:
         drift = "STABLE"
 
-    # Decoupling score: idiosyncratic variance percentage unexplained by benchmark
     var_total = float(np.var(s_ret))
     var_resid = float(np.var(residuals))
     if var_total > 0:
@@ -724,21 +1009,79 @@ def generate_technical_desk_report(
     currency: str | None = None,
     benchmark_name: str | None = None,
     benchmark_ticker: str | None = None,
+    account_equity: float | None = None,
 ) -> AnalysisDeskResponse:
     """Generate complete institutional Stock Desk report."""
-    cache_key = ticker.upper()
+    cache_key = f"{ticker.upper()}:{account_equity or 'default'}"
     if cache_key in _desk_cache:
         return _desk_cache[cache_key]
 
     current_price = round(float(df["Close"].iloc[-1]), 2)
     as_of_date = df.index[-1].strftime("%Y-%m-%d") if hasattr(df.index[-1], "strftime") else str(df.index[-1])
 
+    # Determine local benchmark
+    is_idx = ticker.upper().endswith(".JK")
+    is_sgx = ticker.upper().endswith(".SI")
+
+    if benchmark_ticker:
+        bench_ticker = benchmark_ticker
+        bench_name = benchmark_name or ("IHSG" if is_idx else ("Straits Times Index" if is_sgx else "S&P 500"))
+    elif is_idx:
+        bench_ticker = "^JKSE"
+        bench_name = "IHSG"
+    elif is_sgx:
+        bench_ticker = "^STI"
+        bench_name = "Straits Times Index"
+    else:
+        bench_ticker = "^GSPC"
+        bench_name = "S&P 500"
+
+    stock_1m = 0.0
+    bench_1m = 0.0
+    if len(df) >= 20:
+        c_now = float(df["Close"].iloc[-1])
+        c_20 = float(df["Close"].iloc[-20])
+        stock_1m = round(((c_now - c_20) / c_20) * 100, 2) if c_20 > 0 else 0.0
+
+    if benchmark_df is not None and len(benchmark_df) >= 20:
+        b_now = float(benchmark_df["Close"].iloc[-1])
+        b_20 = float(benchmark_df["Close"].iloc[-20])
+        bench_1m = round(((b_now - b_20) / b_20) * 100, 2) if b_20 > 0 else 0.0
+
+    alpha = round(stock_1m - bench_1m, 2)
+    rs_rating = "OUTPERFORMING" if alpha >= 3.0 else ("UNDERPERFORMING" if alpha <= -3.0 else "IN_LINE")
+
+    k_beta, k_drift, k_decouple = (
+        calculate_kalman_beta(df["Close"], benchmark_df["Close"])
+        if benchmark_df is not None and len(benchmark_df) >= 10
+        else (1.0, "STABLE", 0.0)
+    )
+
+    relative_strength = RelativeStrengthMetrics(
+        benchmark_ticker=bench_ticker,
+        benchmark_name=bench_name,
+        stock_1m_return_pct=stock_1m,
+        benchmark_1m_return_pct=bench_1m,
+        alpha_pct=alpha,
+        rating=rs_rating,
+        kalman_beta=k_beta,
+        kalman_beta_drift=k_drift,
+        decoupling_score=k_decouple,
+    )
+
     # Core Analysis
     stage = classify_weinstein_stage(df)
     structure = analyze_market_structure(df)
     vsa = analyze_vsa(df)
-    scenarios = generate_scenarios(df)
-    trade_plan = generate_trade_plan(df, stage)
+    scenarios = generate_scenarios(df, benchmark_df=benchmark_df)
+    trade_plan = generate_trade_plan(
+        df,
+        stage,
+        vsa=vsa,
+        relative_strength=relative_strength,
+        account_equity=account_equity,
+        ticker=ticker,
+    )
 
     # Momentum Metrics
     rsi_val = calculate_rsi(df["Close"], 14)
@@ -769,74 +1112,28 @@ def generate_technical_desk_report(
         cmf_status=cmf_status,
     )
 
-    # Relative Strength vs Benchmark
-    is_idx = ticker.upper().endswith(".JK")
-    is_sgx = ticker.upper().endswith(".SI")
-
-    if benchmark_ticker:
-        bench_ticker = benchmark_ticker
-        bench_name = benchmark_name or ("IHSG" if is_idx else ("Straits Times Index" if is_sgx else "S&P 500"))
-    elif is_idx:
-        bench_ticker = "^JKSE"
-        bench_name = "IHSG"
-    elif is_sgx:
-        bench_ticker = "^STI"
-        bench_name = "Straits Times Index"
-    else:
-        bench_ticker = "^GSPC"
-        bench_name = "S&P 500"
-
-    stock_1m = 0.0
-    bench_1m = 0.0
-    if len(df) >= 20:
-        c_now = float(df["Close"].iloc[-1])
-        c_20 = float(df["Close"].iloc[-20])
-        stock_1m = round(((c_now - c_20) / c_20) * 100, 2)
-
-    if benchmark_df is not None and len(benchmark_df) >= 20:
-        b_now = float(benchmark_df["Close"].iloc[-1])
-        b_20 = float(benchmark_df["Close"].iloc[-20])
-        bench_1m = round(((b_now - b_20) / b_20) * 100, 2)
-
-    alpha = round(stock_1m - bench_1m, 2)
-    rs_rating = "OUTPERFORMING" if alpha >= 3.0 else ("UNDERPERFORMING" if alpha <= -3.0 else "IN_LINE")
-
-    k_beta, k_drift, k_decouple = (
-        calculate_kalman_beta(df["Close"], benchmark_df["Close"])
-        if benchmark_df is not None and len(benchmark_df) >= 10
-        else (1.0, "STABLE", 0.0)
-    )
-
-    relative_strength = RelativeStrengthMetrics(
-        benchmark_ticker=bench_ticker,
-        benchmark_name=bench_name,
-        stock_1m_return_pct=stock_1m,
-        benchmark_1m_return_pct=bench_1m,
-        alpha_pct=alpha,
-        rating=rs_rating,
-        kalman_beta=k_beta,
-        kalman_beta_drift=k_drift,
-        decoupling_score=k_decouple,
-    )
-
     # Mindset Guardrails tailored to phase
     if stage.stage_number == 4:
         guardrail = (
             "Mindset Rule #1: Capital preservation takes precedence over bottom fishing. "
-            "In Stage 4 Markdown, low prices often get cheaper. Never average down on a losing position without confirmed base structure."
+            "In Stage 4 Markdown, do not average down on a losing position without confirmed base structure."
         )
     elif stage.stage_number == 2:
         guardrail = (
-            "Mindset Rule #1: The trend is your primary edge. Cut losses swiftly at pre-planned stop loss levels "
-            "and allow winners to run along key moving averages."
+            "Mindset Rule #1: Follow the trend with discipline. Honor pre-planned ATR stop losses "
+            "and cap position risk at 1% of account equity."
         )
     elif stage.stage_number == 3:
         guardrail = (
-            "Mindset Rule #1: Protect unrealized gains. Do not let greed blind you to institutional distribution signatures."
+            "Mindset Rule #1: Protect unrealized gains. Tighten trailing stops and avoid adding exposure near cyclical tops."
+        )
+    elif stage.stage_number == 1:
+        guardrail = (
+            "Mindset Rule #1: Exercise patience during base building. Wait for volume and relative-strength confirmation."
         )
     else:
         guardrail = (
-            "Mindset Rule #1: Exercise patience. Accumulation phases take time. Do not jump early before volume confirmation."
+            "Mindset Rule #1: When trend signals are unclear, staying in cash is an active position. Never force trades on mixed data."
         )
 
     if currency is None:
@@ -871,11 +1168,27 @@ def generate_technical_desk_report(
     return report
 
 
-def calculate_watchlist_correlation(tickers: list[str]) -> WatchlistCorrelationResponse:
-    """Compute empirical and Marchenko-Pastur denoised correlation matrix for a portfolio.
+def _market_timezone_bucket(ticker: str) -> str:
+    t = ticker.upper()
+    if t.endswith(".JK"):
+        return "ASIA_IDX"
+    if t.endswith(".SI"):
+        return "ASIA_SGX"
+    if t.endswith(".T"):
+        return "ASIA_JP"
+    if t.endswith(".L"):
+        return "EUROPE_UK"
+    return "US"
 
-    Applies Random Matrix Theory (RMT) to separate true macroeconomic signal eigenvalues
-    from random financial noise: lambda_plus = sigma^2 * (1 + sqrt(N/T))^2.
+
+def calculate_watchlist_correlation(
+    tickers: list[str],
+    frequency: str = "auto",
+) -> WatchlistCorrelationResponse:
+    """Compute empirical and Marchenko-Pastur denoised correlation matrix.
+
+    Uses weekly Friday-aligned returns automatically when mixing asynchronous
+    market timezones (e.g., US + IDX/SGX) so asynchronous closes do not understate correlation.
     """
     from app.services import yahoo_finance as yf_service
 
@@ -883,12 +1196,15 @@ def calculate_watchlist_correlation(tickers: list[str]) -> WatchlistCorrelationR
     if len(clean_tickers) < 3:
         clean_tickers = ["AAPL", "NVDA", "MSFT", "AMZN", "BBCA.JK", "BBRI.JK", "TLKM.JK", "ASII.JK"]
 
-    returns_dict: dict[str, np.ndarray] = {}
+    tz_buckets = {_market_timezone_bucket(t) for t in clean_tickers}
+    is_mixed_tz = len(tz_buckets) > 1
+    freq_used = "weekly" if (frequency == "weekly" or (frequency == "auto" and is_mixed_tz)) else "daily"
+
+    closes_dict: dict[str, pd.Series] = {}
     valid_tickers: list[str] = []
 
     for t in clean_tickers:
         try:
-            # 1-year historical window prevents noise distortion and synthetic flattening towards ~0.5
             hist = yf_service.get_history(t, "1y")
             if not hist or not hist.data or len(hist.data) < 20:
                 hist = yf_service.get_history(t, "3m")
@@ -896,10 +1212,16 @@ def calculate_watchlist_correlation(tickers: list[str]) -> WatchlistCorrelationR
                 hist = yf_service.get_history(t, "1m")
 
             if hist and hist.data and len(hist.data) >= 8:
-                closes = np.array([p.close for p in hist.data], dtype=float)
-                ret = np.diff(closes) / np.where(closes[:-1] == 0, 1.0, closes[:-1])
-                returns_dict[t] = ret
-                valid_tickers.append(t)
+                dates = pd.to_datetime([p.timestamp for p in hist.data])
+                if getattr(dates, "tz", None) is not None:
+                    dates = dates.tz_localize(None)
+                s = pd.Series([float(p.close) for p in hist.data], index=dates.normalize())
+                s = s[~s.index.duplicated(keep="last")].sort_index()
+                if freq_used == "weekly":
+                    s = s.resample("W-FRI").last().dropna()
+                if len(s) >= 6:
+                    closes_dict[t] = s
+                    valid_tickers.append(t)
         except Exception:
             continue
 
@@ -913,27 +1235,47 @@ def calculate_watchlist_correlation(tickers: list[str]) -> WatchlistCorrelationR
             lambda_plus=2.0,
             signal_count=1,
             noise_count=n - 1,
-            interpretation="Insufficient historical data points to perform RMT denoising.",
+            frequency_used=freq_used,
+            is_mixed_timezone=is_mixed_tz,
+            interpretation="Insufficient historical data points to compute correlation matrix.",
         )
 
-    # Align series to common length
-    min_len = min(len(r) for r in returns_dict.values())
-    X = np.column_stack([returns_dict[t][-min_len:] for t in valid_tickers])
+    # Date-align closes and compute synchronous returns
+    aligned_closes = pd.DataFrame(closes_dict).sort_index().ffill().dropna()
+    if len(aligned_closes) < 5:
+        min_len = min(len(s) for s in closes_dict.values())
+        X_closes = np.column_stack([closes_dict[t].iloc[-min_len:].values for t in valid_tickers])
+        ret_df = pd.DataFrame(X_closes, columns=valid_tickers).pct_change().dropna()
+    else:
+        ret_df = aligned_closes[valid_tickers].pct_change().dropna()
+
+    if len(ret_df) < 3:
+        n = len(valid_tickers)
+        ident = np.eye(n).tolist()
+        return WatchlistCorrelationResponse(
+            tickers=valid_tickers,
+            raw_correlation=ident,
+            denoised_correlation=ident,
+            lambda_plus=2.0,
+            signal_count=1,
+            noise_count=n - 1,
+            frequency_used=freq_used,
+            is_mixed_timezone=is_mixed_tz,
+            interpretation="Insufficient overlapping dates to compute correlation matrix.",
+        )
+
+    X = ret_df.values.astype(float)
     T, N = X.shape
 
-    # Empirical correlation matrix
     raw_corr = np.corrcoef(X, rowvar=False)
     raw_corr = np.nan_to_num(raw_corr, nan=0.0, posinf=1.0, neginf=-1.0)
     np.fill_diagonal(raw_corr, 1.0)
 
-    # Marchenko-Pastur Noise Threshold: lambda_plus = sigma^2 * (1 + sqrt(N/T))^2
     q = T / N if N > 0 else 1.0
     sigma2 = 1.0
     lambda_plus = sigma2 * (1.0 + np.sqrt(1.0 / q)) ** 2
 
-    # Eigendecomposition
     eigenvals, eigenvecs = np.linalg.eigh(raw_corr)
-    # Sort descending
     idx = np.argsort(eigenvals)[::-1]
     eigenvals = eigenvals[idx]
     eigenvecs = eigenvecs[:, idx]
@@ -942,26 +1284,24 @@ def calculate_watchlist_correlation(tickers: list[str]) -> WatchlistCorrelationR
     signal_count = int(np.sum(is_signal))
     noise_count = int(N - signal_count)
 
-    # Constant shrinkage: replace noise eigenvalues with their mean to preserve trace sum
     clean_vals = eigenvals.copy()
     if noise_count > 0:
         mean_noise = float(np.mean(eigenvals[~is_signal]))
         clean_vals[~is_signal] = mean_noise
 
-    # Reconstruct denoised correlation matrix
     clean_corr = eigenvecs @ np.diag(clean_vals) @ eigenvecs.T
     clean_corr = np.nan_to_num(clean_corr, nan=0.0)
 
-    # Rescale diagonal to 1.0
     diag_elements = np.maximum(np.diag(clean_corr), 1e-8)
     inv_sqrt = np.diag(1.0 / np.sqrt(diag_elements))
     clean_corr = inv_sqrt @ clean_corr @ inv_sqrt
     np.fill_diagonal(clean_corr, 1.0)
     clean_corr = np.clip(clean_corr, -1.0, 1.0)
 
+    freq_note = "Weekly (Fri-aligned) returns used for mixed-timezone markets." if freq_used == "weekly" else "Daily aligned returns used."
     interpretation = (
-        f"Filtered {noise_count} noise factors out of {N} total asset dimensions. "
-        f"{signal_count} true macroeconomic signal eigenvalue(s) isolated above Marchenko-Pastur threshold (λ+ = {round(lambda_plus, 2)})."
+        f"{freq_note} Raw empirical matrix recommended for small universes (N={N}); "
+        f"RMT Marchenko-Pastur cutoff λ+ = {round(lambda_plus, 2)} flags {signal_count} signal eigenvalue(s) and {noise_count} noise factor(s)."
     )
 
     return WatchlistCorrelationResponse(
@@ -971,5 +1311,280 @@ def calculate_watchlist_correlation(tickers: list[str]) -> WatchlistCorrelationR
         lambda_plus=round(float(lambda_plus), 3),
         signal_count=signal_count,
         noise_count=noise_count,
+        frequency_used=freq_used,
+        is_mixed_timezone=is_mixed_tz,
         interpretation=interpretation,
+    )
+
+
+def run_technical_desk_backtest(
+    ticker: str,
+    df: pd.DataFrame,
+    benchmark_df: pd.DataFrame | None = None,
+    initial_capital: float = 100_000.0,
+    warmup_bars: int = 200,
+) -> BacktestResponse:
+    """Walk-forward zero-lookahead backtest of Technical Desk signals vs Buy-and-Hold benchmark.
+
+    At bar `i` (close), evaluates `df.iloc[:i+1]` with causal swing pivots (`i+5` confirmation),
+    ATR stop losses, Weinstein breakout checks (volume surge + positive RS), and 1%-risk sizing
+    (capped at 8% position weight). Orders execute at bar `i+1` Open.
+    """
+    upper = ticker.upper()
+    is_idx = upper.endswith(".JK")
+    is_sgx = upper.endswith(".SI")
+    bench_ticker = "^JKSE" if is_idx else ("^STI" if is_sgx else "^GSPC")
+
+    if len(df) <= warmup_bars + 5:
+        warmup_bars = max(60, min(len(df) // 2, len(df) - 10))
+
+    if len(df) < warmup_bars + 2:
+        raise ValueError(f"Insufficient bars ({len(df)}) for walk-forward backtest")
+
+    fee_buy = 0.0015 if is_idx else (0.0008 if is_sgx else 0.0)
+    fee_sell = 0.0025 if is_idx else (0.0008 if is_sgx else 0.0)
+
+    # Date-align benchmark if provided
+    bench_aligned: pd.Series | None = None
+    if benchmark_df is not None and len(benchmark_df) >= 20:
+        b_norm = _normalize_date_index(benchmark_df["Close"].astype(float))
+        s_dates = pd.to_datetime(df.index)
+        if getattr(s_dates, "tz", None) is not None:
+            s_dates = s_dates.tz_localize(None)
+        bench_aligned = b_norm.reindex(s_dates.normalize(), method="ffill")
+
+    cash = float(initial_capital)
+    shares_held = 0
+    entry_price = 0.0
+    entry_date = ""
+    entry_verdict = ""
+    stop_loss = 0.0
+    pos_pct_at_entry = 0.0
+    entry_cost_total = 0.0
+
+    trades: list[BacktestTradeRecord] = []
+    equity_curve: list[dict[str, float | str]] = []
+    daily_equities: list[float] = []
+
+    start_close = float(df["Close"].iloc[warmup_bars])
+    start_bench = float(bench_aligned.iloc[warmup_bars]) if bench_aligned is not None and not pd.isna(bench_aligned.iloc[warmup_bars]) else start_close
+
+    for i in range(warmup_bars, len(df) - 1):
+        bar_date = df.index[i].strftime("%Y-%m-%d") if hasattr(df.index[i], "strftime") else str(df.index[i])
+        next_date = df.index[i + 1].strftime("%Y-%m-%d") if hasattr(df.index[i + 1], "strftime") else str(df.index[i + 1])
+        close_i = float(df["Close"].iloc[i])
+        next_open = float(df["Open"].iloc[i + 1])
+        low_i = float(df["Low"].iloc[i])
+
+        # Mark-to-market equity at bar i close
+        equity_i = cash + shares_held * close_i
+        daily_equities.append(equity_i)
+        bench_val = (
+            float(bench_aligned.iloc[i])
+            if bench_aligned is not None and not pd.isna(bench_aligned.iloc[i]) and start_bench > 0
+            else close_i
+        )
+        bench_equity_i = initial_capital * (bench_val / (start_bench if bench_aligned is not None else start_close))
+        equity_curve.append(
+            {
+                "date": bar_date,
+                "strategy_equity": round(equity_i, 2),
+                "benchmark_equity": round(bench_equity_i, 2),
+            }
+        )
+
+        # Check stop loss hit intrabar if in position
+        if shares_held > 0 and low_i <= stop_loss:
+            exit_px = min(close_i, stop_loss) if next_open > 0 else stop_loss
+            gross_exit = shares_held * exit_px
+            fee = gross_exit * fee_sell
+            net_proceeds = gross_exit - fee
+            pnl = net_proceeds - entry_cost_total
+            ret_pct = (pnl / entry_cost_total) * 100.0 if entry_cost_total > 0 else 0.0
+            cash += net_proceeds
+            trades.append(
+                BacktestTradeRecord(
+                    entry_date=entry_date,
+                    exit_date=bar_date,
+                    verdict=entry_verdict,
+                    entry_price=round(entry_price, 2),
+                    exit_price=round(exit_px, 2),
+                    stop_loss=round(stop_loss, 2),
+                    shares=shares_held,
+                    position_pct=pos_pct_at_entry,
+                    return_pct=round(ret_pct, 2),
+                    pnl=round(pnl, 2),
+                    exit_reason="STOP_LOSS",
+                )
+            )
+            shares_held = 0
+            continue
+
+        # Causal slice up to bar i (strictly zero lookahead)
+        sub_df = df.iloc[: i + 1]
+        sub_bench = None
+        if bench_aligned is not None:
+            b_slice = bench_aligned.iloc[: i + 1].dropna()
+            if len(b_slice) >= 20:
+                sub_bench = pd.DataFrame({"Close": b_slice})
+
+        stage = classify_weinstein_stage(sub_df)
+        vsa = analyze_vsa(sub_df)
+
+        rs_metrics = None
+        if sub_bench is not None and len(sub_df) >= 20:
+            s_1m = ((float(sub_df["Close"].iloc[-1]) - float(sub_df["Close"].iloc[-20])) / float(sub_df["Close"].iloc[-20])) * 100
+            b_1m = ((float(sub_bench["Close"].iloc[-1]) - float(sub_bench["Close"].iloc[-20])) / float(sub_bench["Close"].iloc[-20])) * 100
+            alpha_val = round(s_1m - b_1m, 2)
+            rs_metrics = RelativeStrengthMetrics(
+                benchmark_ticker=bench_ticker,
+                benchmark_name=bench_ticker,
+                stock_1m_return_pct=round(s_1m, 2),
+                benchmark_1m_return_pct=round(b_1m, 2),
+                alpha_pct=alpha_val,
+                rating="OUTPERFORMING" if alpha_val >= 3 else ("UNDERPERFORMING" if alpha_val <= -3 else "IN_LINE"),
+            )
+
+        plan = generate_trade_plan(
+            sub_df,
+            stage,
+            vsa=vsa,
+            relative_strength=rs_metrics,
+            account_equity=equity_i,
+            ticker=ticker,
+        )
+
+        # Exit logic at next bar's Open on Stage 3 TAKE PROFIT or Stage 4 AVOID
+        if shares_held > 0 and plan.verdict in ("AVOID", "TAKE PROFIT"):
+            gross_exit = shares_held * next_open
+            fee = gross_exit * fee_sell
+            net_proceeds = gross_exit - fee
+            pnl = net_proceeds - entry_cost_total
+            ret_pct = (pnl / entry_cost_total) * 100.0 if entry_cost_total > 0 else 0.0
+            cash += net_proceeds
+            trades.append(
+                BacktestTradeRecord(
+                    entry_date=entry_date,
+                    exit_date=next_date,
+                    verdict=entry_verdict,
+                    entry_price=round(entry_price, 2),
+                    exit_price=round(next_open, 2),
+                    stop_loss=round(stop_loss, 2),
+                    shares=shares_held,
+                    position_pct=pos_pct_at_entry,
+                    return_pct=round(ret_pct, 2),
+                    pnl=round(pnl, 2),
+                    exit_reason=plan.verdict,
+                )
+            )
+            shares_held = 0
+        # Entry logic at next bar's Open
+        elif shares_held == 0 and plan.verdict in ("BUY ON BREAKOUT", "BUY ON WEAKNESS") and plan.stop_loss is not None:
+            shares_to_buy, _, pos_pct = _compute_position_size(next_open, plan.stop_loss, equity_i, ticker)
+            if shares_to_buy > 0:
+                gross_cost = shares_to_buy * next_open
+                fee = gross_cost * fee_buy
+                total_cost = gross_cost + fee
+                if total_cost <= cash:
+                    cash -= total_cost
+                    shares_held = shares_to_buy
+                    entry_price = next_open
+                    entry_date = next_date
+                    entry_verdict = plan.verdict
+                    stop_loss = plan.stop_loss
+                    pos_pct_at_entry = pos_pct
+                    entry_cost_total = total_cost
+
+    # Final mark-to-market / liquidate open position at final close
+    final_close = float(df["Close"].iloc[-1])
+    final_date = df.index[-1].strftime("%Y-%m-%d") if hasattr(df.index[-1], "strftime") else str(df.index[-1])
+    if shares_held > 0:
+        gross_exit = shares_held * final_close
+        fee = gross_exit * fee_sell
+        net_proceeds = gross_exit - fee
+        pnl = net_proceeds - entry_cost_total
+        ret_pct = (pnl / entry_cost_total) * 100.0 if entry_cost_total > 0 else 0.0
+        cash += net_proceeds
+        trades.append(
+            BacktestTradeRecord(
+                entry_date=entry_date,
+                exit_date=final_date,
+                verdict=entry_verdict,
+                entry_price=round(entry_price, 2),
+                exit_price=round(final_close, 2),
+                stop_loss=round(stop_loss, 2),
+                shares=shares_held,
+                position_pct=pos_pct_at_entry,
+                return_pct=round(ret_pct, 2),
+                pnl=round(pnl, 2),
+                exit_reason="END_OF_BACKTEST",
+            )
+        )
+        shares_held = 0
+
+    final_equity = cash
+    daily_equities.append(final_equity)
+
+    # Metrics
+    strat_series = pd.Series(daily_equities)
+    strat_rets = strat_series.pct_change().dropna()
+    bars_tested = len(daily_equities)
+    years = max(1 / 252, bars_tested / 252.0)
+
+    strat_total_ret = ((final_equity - initial_capital) / initial_capital) * 100.0
+    strat_cagr = (((final_equity / initial_capital) ** (1.0 / years)) - 1.0) * 100.0 if final_equity > 0 else -100.0
+
+    strat_peak = strat_series.cummax()
+    strat_dd = ((strat_series - strat_peak) / strat_peak) * 100.0
+    max_dd = float(strat_dd.min())
+
+    sharpe = (
+        float((strat_rets.mean() / strat_rets.std(ddof=1)) * math.sqrt(252))
+        if len(strat_rets) > 2 and float(strat_rets.std(ddof=1)) > 0
+        else 0.0
+    )
+
+    if bench_aligned is not None and not pd.isna(bench_aligned.iloc[-1]) and start_bench > 0:
+        bench_series = bench_aligned.iloc[warmup_bars:].dropna()
+        bench_final = float(bench_series.iloc[-1])
+        bench_total_ret = ((bench_final - start_bench) / start_bench) * 100.0
+        bench_peak = bench_series.cummax()
+        bench_max_dd = float((((bench_series - bench_peak) / bench_peak) * 100.0).min())
+        bench_cagr = (((bench_final / start_bench) ** (1.0 / years)) - 1.0) * 100.0 if bench_final > 0 else -100.0
+    else:
+        stock_series = df["Close"].iloc[warmup_bars:].astype(float)
+        bench_total_ret = ((final_close - start_close) / start_close) * 100.0
+        stock_peak = stock_series.cummax()
+        bench_max_dd = float((((stock_series - stock_peak) / stock_peak) * 100.0).min())
+        bench_cagr = (((final_close / start_close) ** (1.0 / years)) - 1.0) * 100.0 if final_close > 0 else -100.0
+
+    wins = [t for t in trades if t.pnl > 0]
+    losses = [t for t in trades if t.pnl <= 0]
+    win_rate = (len(wins) / len(trades) * 100.0) if trades else 0.0
+    gross_wins = sum(t.pnl for t in wins)
+    gross_losses = abs(sum(t.pnl for t in losses))
+    profit_factor = round(gross_wins / gross_losses, 2) if gross_losses > 0 else (99.99 if gross_wins > 0 else 0.0)
+
+    start_date = df.index[warmup_bars].strftime("%Y-%m-%d") if hasattr(df.index[warmup_bars], "strftime") else str(df.index[warmup_bars])
+    return BacktestResponse(
+        ticker=upper,
+        benchmark_ticker=bench_ticker if bench_aligned is not None else upper,
+        start_date=start_date,
+        end_date=final_date,
+        bars_tested=bars_tested,
+        initial_capital=round(initial_capital, 2),
+        final_equity=round(final_equity, 2),
+        strategy_total_return_pct=round(strat_total_ret, 2),
+        benchmark_total_return_pct=round(bench_total_ret, 2),
+        excess_return_pct=round(strat_total_ret - bench_total_ret, 2),
+        strategy_cagr_pct=round(strat_cagr, 2),
+        benchmark_cagr_pct=round(bench_cagr, 2),
+        max_drawdown_pct=round(max_dd, 2),
+        benchmark_max_drawdown_pct=round(bench_max_dd, 2),
+        sharpe_ratio=round(sharpe, 2),
+        total_trades=len(trades),
+        win_rate_pct=round(win_rate, 2),
+        profit_factor=profit_factor,
+        trades=trades,
+        equity_curve=equity_curve,
     )

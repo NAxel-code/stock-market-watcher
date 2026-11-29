@@ -200,6 +200,39 @@ export function stepIdxPrice(currentPrice: number, steps: number): number {
   return price
 }
 
+/** Check if symbol represents an SGX ticker (*.SI) */
+export function isSgxTicker(ticker: string): boolean {
+  return ticker.toUpperCase().endsWith('.SI')
+}
+
+/** Market-specific broker fee rate (IDX: 0.15%/0.25%, SGX: 0.08%, US: 0%) */
+export function getBrokerFeeRate(
+  ticker: string,
+  currency: 'IDR' | 'USD' | 'SGD' | string,
+  side: 'BUY' | 'SELL' | 'buy' | 'sell'
+): number {
+  const upper = ticker.toUpperCase()
+  const curr = currency.toUpperCase()
+  const isBuy = side.toUpperCase() === 'BUY'
+
+  if (isIdxTicker(upper) || curr === 'IDR') {
+    return isBuy ? 0.0015 : 0.0025
+  }
+  if (isSgxTicker(upper) || curr === 'SGD') {
+    return 0.0008
+  }
+  return 0.0
+}
+
+/** Round broker fee appropriately (whole Rupiah for IDR, 2 decimals for USD/SGD) */
+export function roundBrokerFee(fee: number, currency: 'IDR' | 'USD' | 'SGD' | string): number {
+  const curr = currency.toUpperCase()
+  if (curr === 'IDR' || curr === 'JPY') {
+    return Math.round(fee)
+  }
+  return Math.round(fee * 100) / 100
+}
+
 /** Calculate estimated broker fee for Indonesia (standard 0.15% buy, 0.25% sell) */
 export function calculateEstimatedFee(value: number, type: 'buy' | 'sell' = 'buy'): number {
   const rate = type === 'buy' ? 0.0015 : 0.0025

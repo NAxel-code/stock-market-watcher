@@ -168,9 +168,10 @@ describe('AnalysisDeskTab component', () => {
     expect(screen.getByText('LH-LL')).toBeInTheDocument()
     expect(screen.getByText('Dominant Selling Pressure')).toBeInTheDocument()
     expect(screen.getByText('UNDERPERFORMING')).toBeInTheDocument()
-    expect(screen.getByText('Kalman Filter Beta Drift')).toBeInTheDocument()
+    expect(screen.getByText(/Index Sensitivity/i)).toBeInTheDocument()
     expect(screen.getByText('1.15x')).toBeInTheDocument()
     expect(screen.getByText('35.0%')).toBeInTheDocument()
+    expect(screen.getByText(/Walk-Forward Signal Backtest/i)).toBeInTheDocument()
 
     // Mindset Guardrail
     expect(screen.getByText(/Mindset Rule #1: Capital preservation takes precedence/i)).toBeInTheDocument()

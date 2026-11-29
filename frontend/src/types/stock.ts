@@ -121,7 +121,7 @@ export type ChartType = 'area' | 'candle' | 'bar' | 'var'
 // --- Stock Desk Institutional Technical Analysis Types ---
 
 export interface StageInfo {
-  stage_number: 1 | 2 | 3 | 4
+  stage_number: 0 | 1 | 2 | 3 | 4
   stage_name: string
   bias: 'BULLISH' | 'BEARISH' | 'NEUTRAL'
   confidence_pct: number
@@ -129,7 +129,7 @@ export interface StageInfo {
 }
 
 export interface TradePlan {
-  verdict: 'AVOID' | 'BUY ON BREAKOUT' | 'BUY ON WEAKNESS' | 'TAKE PROFIT' | 'HOLD'
+  verdict: 'NO SIGNAL' | 'AVOID' | 'BUY ON BREAKOUT' | 'BUY ON WEAKNESS' | 'TAKE PROFIT' | 'HOLD'
   current_price: number
   buy_area_min?: number | null
   buy_area_max?: number | null
@@ -137,6 +137,12 @@ export interface TradePlan {
   target_1?: number | null
   target_2?: number | null
   risk_reward_ratio: string
+  atr_14?: number | null
+  recommended_shares?: number | null
+  recommended_lots?: number | null
+  position_size_pct?: number | null
+  risk_per_trade_pct?: number
+  account_equity_assumed?: number | null
   rationale: string
 }
 
@@ -144,6 +150,8 @@ export interface ScenarioProjection {
   name: string
   direction: 'UP' | 'DOWN' | 'SIDEWAYS'
   probability_pct: number
+  evidence_score?: number
+  is_calibrated_probability?: boolean
   trigger_condition: string
   price_target?: number | null
   price_target_pct?: number | null
@@ -208,7 +216,46 @@ export interface WatchlistCorrelationResponse {
   lambda_plus: number
   signal_count: number
   noise_count: number
+  frequency_used?: string
+  is_mixed_timezone?: boolean
   interpretation: string
+}
+
+export interface BacktestTradeRecord {
+  entry_date: string
+  exit_date: string
+  verdict: string
+  entry_price: number
+  exit_price: number
+  stop_loss: number
+  shares: number
+  position_pct: number
+  return_pct: number
+  pnl: number
+  exit_reason: string
+}
+
+export interface BacktestResponse {
+  ticker: string
+  benchmark_ticker: string
+  start_date: string
+  end_date: string
+  bars_tested: number
+  initial_capital: number
+  final_equity: number
+  strategy_total_return_pct: number
+  benchmark_total_return_pct: number
+  excess_return_pct: number
+  strategy_cagr_pct: number
+  benchmark_cagr_pct: number
+  max_drawdown_pct: number
+  benchmark_max_drawdown_pct: number
+  sharpe_ratio: number
+  total_trades: number
+  win_rate_pct: number
+  profit_factor: number
+  trades: BacktestTradeRecord[]
+  equity_curve: Array<{ date: string; strategy_equity: number; benchmark_equity: number }>
 }
 
 export interface StockDeskResponse {
@@ -298,6 +345,7 @@ export interface HoldingPerformance {
   current_value_native: number
   current_value_base: number
   cost_value_base: number
+  fees_base?: number
   unrealized_pnl_base: number
   unrealized_pnl_percent: number
   weight_percent: number
@@ -307,7 +355,9 @@ export interface HoldingPerformance {
   fx_contribution_base: number
   est_annual_dividend_gross: number
   est_annual_dividend_net: number
+  dividend_tax_rate_pct?: number
   us_withholding_tax_applied: boolean
+  id_withholding_tax_applied?: boolean
   is_us_situs: boolean
   is_above_8pct_cap: boolean
   is_above_12pct_trim: boolean
@@ -336,12 +386,17 @@ export interface PortfolioAnalysisResponse {
   as_of: string
   total_cost_base: number
   total_value_base: number
+  total_fees_base?: number
   unrealized_pnl_base: number
   unrealized_pnl_percent: number
   total_stock_move_pnl_base: number
   total_fx_move_pnl_base: number
   total_annual_dividend_gross_base: number
   total_annual_dividend_net_base: number
+  total_actual_dividends_net_base?: number
+  total_cashflows_net_base?: number
+  twrr_pct?: number | null
+  modified_dietz_pct?: number | null
   holdings: HoldingPerformance[]
   allocation: PortfolioAllocationBreakdown
   risk: PortfolioRiskMetrics

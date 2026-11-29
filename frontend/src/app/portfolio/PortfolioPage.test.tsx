@@ -122,7 +122,7 @@ describe('PortfolioPage', () => {
     await waitFor(() => {
       expect(screen.getByText(/Institutional Multi-Asset Portfolio/i)).toBeInTheDocument()
       expect(screen.getAllByText('NVDA').length).toBeGreaterThanOrEqual(1)
-      expect(screen.getAllByText(/Performance Attribution/i).length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText(/Stock vs\. FX Split/i).length).toBeGreaterThanOrEqual(1)
       expect(screen.getByText(/US Situs Estate-Tax Tracker/i)).toBeInTheDocument()
       expect(screen.getAllByText('30% WHT').length).toBeGreaterThanOrEqual(1)
     })

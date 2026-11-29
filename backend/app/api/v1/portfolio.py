@@ -9,6 +9,8 @@ from app.db.store import store
 from app.models.schemas import (
     PortfolioAnalysisResponse,
     PortfolioAnalyzeRequest,
+    PortfolioCashflowItem,
+    PortfolioDividendItem,
     PortfolioHoldingItem,
     PortfolioHoldingsReplaceRequest,
 )
@@ -95,10 +97,86 @@ def get_portfolio_analysis(
 def post_analyze_custom_portfolio(
     request: PortfolioAnalyzeRequest,
     response: Response,
+    owner_id: Annotated[str, Depends(get_owner_id)],
 ) -> PortfolioAnalysisResponse:
     """Analyze custom user-supplied portfolio holdings with institutional attribution and risk rules."""
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    cashflows = [PortfolioCashflowItem(**r) for r in store.list_cashflows(owner_id)]
+    dividends = [PortfolioDividendItem(**r) for r in store.list_dividends(owner_id)]
     return portfolio_engine.analyze_portfolio(
         holdings=request.holdings,
         base_currency=request.base_currency,
+        cashflows=cashflows,
+        dividends=dividends,
+        id_dividend_tax_rate=request.id_dividend_tax_rate,
     )
+
+
+@router.get("/cashflows", response_model=list[PortfolioCashflowItem])
+def get_portfolio_cashflows(
+    owner_id: Annotated[str, Depends(get_owner_id)],
+) -> list[PortfolioCashflowItem]:
+    """List recorded deposits and withdrawals for TWRR/Modified Dietz track record."""
+    return [PortfolioCashflowItem(**r) for r in store.list_cashflows(owner_id)]
+
+
+@router.post("/cashflows", response_model=PortfolioCashflowItem)
+def add_portfolio_cashflow(
+    flow: PortfolioCashflowItem,
+    owner_id: Annotated[str, Depends(get_owner_id)],
+) -> PortfolioCashflowItem:
+    """Record a deposit or withdrawal cashflow."""
+    saved = store.add_cashflow(owner_id, flow.model_dump())
+    return PortfolioCashflowItem(**saved)
+
+
+@router.delete("/cashflows/{flow_id}", response_model=dict)
+def delete_portfolio_cashflow(
+    flow_id: str,
+    owner_id: Annotated[str, Depends(get_owner_id)],
+) -> dict:
+    """Delete a recorded cashflow."""
+    if not store.delete_cashflow(owner_id, flow_id):
+        raise HTTPException(status_code=404, detail="Cashflow not found")
+    return {"status": "success", "deleted_id": flow_id}
+
+
+@router.get("/dividends", response_model=list[PortfolioDividendItem])
+def get_portfolio_dividends(
+    owner_id: Annotated[str, Depends(get_owner_id)],
+) -> list[PortfolioDividendItem]:
+    """List actual paid dividend records (gross, tax withheld, net)."""
+    return [PortfolioDividendItem(**r) for r in store.list_dividends(owner_id)]
+
+
+@router.post("/dividends", response_model=PortfolioDividendItem)
+def add_portfolio_dividend(
+    div: PortfolioDividendItem,
+    owner_id: Annotated[str, Depends(get_owner_id)],
+) -> PortfolioDividendItem:
+    """Record an actual dividend payout with automatic US (30%) or IDX (20%) withholding if tax_rate_pct is omitted."""
+    payload = div.model_dump()
+    if payload.get("tax_rate_pct") is None:
+        t_upper = div.ticker.upper()
+        if t_upper.endswith(".JK"):
+            rate = 20.0
+        elif t_upper.endswith(".SI") or t_upper.endswith(".L"):
+            rate = 0.0
+        else:
+            rate = 30.0
+        payload["tax_rate_pct"] = rate
+        payload["tax_withheld"] = round(div.gross_amount * (rate / 100.0), 4)
+        payload["net_amount"] = round(div.gross_amount - payload["tax_withheld"], 4)
+    saved = store.add_dividend(owner_id, payload)
+    return PortfolioDividendItem(**saved)
+
+
+@router.delete("/dividends/{div_id}", response_model=dict)
+def delete_portfolio_dividend(
+    div_id: str,
+    owner_id: Annotated[str, Depends(get_owner_id)],
+) -> dict:
+    """Delete a recorded dividend payout."""
+    if not store.delete_dividend(owner_id, div_id):
+        raise HTTPException(status_code=404, detail="Dividend record not found")
+    return {"status": "success", "deleted_id": div_id}

@@ -24,32 +24,13 @@ export function IdxLotCalculator({ currentPrice, ticker, volume }: IdxLotCalcula
   const estimatedFee = calculateEstimatedFee(grossValue, tradeType)
   const netTotal = tradeType === 'buy' ? grossValue + estimatedFee : grossValue - estimatedFee
 
-  // Almgren-Chriss Market Impact Model
+  // Estimated Price Impact Model
   const executionModel = useMemo(() => {
     const sharesCount = lots * 100
     const gross = calculateLotValue(currentPrice, lots)
     const fee = calculateEstimatedFee(gross, tradeType)
     const net = tradeType === 'buy' ? gross + fee : gross - fee
-    // 20-day Average Daily Volume (ADV) estimate
-    const adv = volume && volume > 0 ? volume : 15_000_000
-    const participationRate = (sharesCount / adv) * 100
-
-    // Temporary slippage multiplier based on urgency
-    const urgencyMultiplier =
-      urgency === 'aggressive' ? 1.6 : urgency === 'passive' ? 0.6 : 1.0
-
-    // Almgren-Chriss power-law non-linear market impact estimation
-    // Slippage percentage = 0.12 * (Shares / (ADV * 0.1))^0.6 * urgencyMultiplier
-    const rawSlippagePct =
-      0.12 * Math.pow(sharesCount / (adv * 0.1), 0.6) * urgencyMultiplier
-    const slippagePct = Math.min(Math.max(rawSlippagePct, 0.02), 6.0)
-
-    const slippageCost = Math.round(gross * (slippagePct / 100))
-    const impactPerShare = Math.round(currentPrice * (slippagePct / 100))
-    const trueExecutionCost =
-      tradeType === 'buy' ? net + slippageCost : net - slippageCost
-
-    // 4-Slice optimal execution trajectory
+    const hasRealVolume = typeof volume === 'number' && volume > 0
     const sliceWeights =
       urgency === 'aggressive'
         ? [0.45, 0.3, 0.15, 0.1]
@@ -64,7 +45,38 @@ export function IdxLotCalculator({ currentPrice, ticker, volume }: IdxLotCalcula
       pct: Math.round(w * 100),
     }))
 
-    // Liquidity grade
+    if (!hasRealVolume) {
+      return {
+        hasRealVolume: false,
+        adv: null,
+        participationRate: 'N/A',
+        slippagePct: 'N/A',
+        slippageCost: null,
+        impactPerShare: null,
+        trueExecutionCost: net,
+        slices,
+        liquidityBadge: {
+          label: 'Volume Unavailable',
+          color: 'bg-zinc-900 text-zinc-400 border-zinc-700',
+        },
+      }
+    }
+
+    const adv = volume
+    const participationRate = (sharesCount / adv) * 100
+
+    const urgencyMultiplier =
+      urgency === 'aggressive' ? 1.6 : urgency === 'passive' ? 0.6 : 1.0
+
+    const rawSlippagePct =
+      0.12 * Math.pow(sharesCount / (adv * 0.1), 0.6) * urgencyMultiplier
+    const slippagePct = Math.min(Math.max(rawSlippagePct, 0.02), 6.0)
+
+    const slippageCost = Math.round(gross * (slippagePct / 100))
+    const impactPerShare = Math.round(currentPrice * (slippagePct / 100))
+    const trueExecutionCost =
+      tradeType === 'buy' ? net + slippageCost : net - slippageCost
+
     let liquidityBadge = {
       label: 'Optimal Liquidity (<0.1% ADV)',
       color: 'bg-emerald-950/60 text-emerald-400 border-emerald-800/80',
@@ -82,6 +94,7 @@ export function IdxLotCalculator({ currentPrice, ticker, volume }: IdxLotCalcula
     }
 
     return {
+      hasRealVolume: true,
       adv,
       participationRate: participationRate.toFixed(3),
       slippagePct: slippagePct.toFixed(2),
@@ -180,7 +193,7 @@ export function IdxLotCalculator({ currentPrice, ticker, volume }: IdxLotCalcula
         </div>
       </div>
 
-      {/* Almgren-Chriss Institutional Market Impact Toggle */}
+      {/* Estimated Price Impact Toggle */}
       <div className="pt-2 border-t border-zinc-800/70">
         <button
           type="button"
@@ -189,11 +202,11 @@ export function IdxLotCalculator({ currentPrice, ticker, volume }: IdxLotCalcula
         >
           <div className="flex items-center gap-2 text-blue-400">
             <Sparkles className="h-4 w-4" />
-            <span>Institutional Execution & Slippage Simulator (Almgren-Chriss)</span>
+            <span>Estimated Price Impact &amp; Execution Slicer</span>
           </div>
           <div className="flex items-center gap-1.5 text-zinc-400">
             <span className="text-[11px] font-mono font-normal">
-              Est. Impact: ~{executionModel.slippagePct}%
+              {executionModel.hasRealVolume ? `Est. Impact: ~${executionModel.slippagePct}%` : 'Volume N/A'}
             </span>
             {showAlmgrenChriss ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </div>
@@ -204,7 +217,7 @@ export function IdxLotCalculator({ currentPrice, ticker, volume }: IdxLotCalcula
             {/* Header description and Liquidity Grade */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-zinc-400 text-[11px] leading-relaxed max-w-lg">
-                The <strong>Almgren-Chriss (2000)</strong> optimal execution model calculates expected price slippage caused by order size relative to daily market liquidity.
+                Power-law <strong>Estimated Price Impact</strong> heuristic based on order size relative to reported daily trading volume.
               </p>
               <span
                 className={cn(
@@ -246,18 +259,24 @@ export function IdxLotCalculator({ currentPrice, ticker, volume }: IdxLotCalcula
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono">
               <div className="p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
                 <span className="text-[10px] text-zinc-400 block font-sans">Participation Rate</span>
-                <span className="text-sm font-bold text-zinc-100">{executionModel.participationRate}%</span>
+                <span className="text-sm font-bold text-zinc-100">
+                  {executionModel.hasRealVolume ? `${executionModel.participationRate}%` : 'N/A'}
+                </span>
                 <span className="text-[10px] text-zinc-400 block font-sans">of Daily Volume</span>
               </div>
               <div className="p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
                 <span className="text-[10px] text-zinc-400 block font-sans">Expected Slippage</span>
-                <span className="text-sm font-bold text-amber-400">+{executionModel.slippagePct}%</span>
-                <span className="text-[10px] text-zinc-400 block font-sans">~Rp {executionModel.impactPerShare}/sh</span>
+                <span className="text-sm font-bold text-amber-400">
+                  {executionModel.hasRealVolume ? `+${executionModel.slippagePct}%` : 'N/A'}
+                </span>
+                <span className="text-[10px] text-zinc-400 block font-sans">
+                  {executionModel.impactPerShare !== null ? `~Rp ${executionModel.impactPerShare}/sh` : 'Volume missing'}
+                </span>
               </div>
               <div className="p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
-                <span className="text-[10px] text-zinc-400 block font-sans">Market Impact Cost</span>
+                <span className="text-[10px] text-zinc-400 block font-sans">Est. Price Impact Cost</span>
                 <span className="text-sm font-bold text-amber-300">
-                  {formatCurrency(executionModel.slippageCost, 'IDR')}
+                  {executionModel.slippageCost !== null ? formatCurrency(executionModel.slippageCost, 'IDR') : 'N/A'}
                 </span>
                 <span className="text-[10px] text-zinc-400 block font-sans">Liquidity friction</span>
               </div>
@@ -271,14 +290,14 @@ export function IdxLotCalculator({ currentPrice, ticker, volume }: IdxLotCalcula
                 >
                   {formatCurrency(executionModel.trueExecutionCost, 'IDR')}
                 </span>
-                <span className="text-[10px] text-zinc-400 block font-sans">Fee + Slippage</span>
+                <span className="text-[10px] text-zinc-400 block font-sans">Fee + Impact</span>
               </div>
             </div>
 
             {/* 4-Slice Execution Schedule */}
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                <span>Optimal Multi-Slice Execution Schedule (Almgren-Chriss Trajectory):</span>
+                <span>Multi-Slice Execution Schedule:</span>
                 <span className="font-mono text-zinc-400">4 Time Intervals</span>
               </div>
               <div className="grid grid-cols-4 gap-1.5">

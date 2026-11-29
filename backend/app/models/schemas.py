@@ -146,7 +146,12 @@ class HealthResponse(BaseModel):
 
 
 class StageInfo(BaseModel):
-    stage_number: int = Field(..., ge=1, le=4, description="Weinstein Stage: 1=Base, 2=Markup, 3=Distribution, 4=Markdown")
+    stage_number: int = Field(
+        ...,
+        ge=0,
+        le=4,
+        description="Weinstein Stage: 0=Unclear/No Signal, 1=Base, 2=Markup, 3=Distribution, 4=Markdown",
+    )
     stage_name: str = Field(..., examples=["Stage 4 - Markdown / Downtrend"])
     bias: str = Field(..., examples=["BEARISH", "BULLISH", "NEUTRAL"])
     confidence_pct: int = Field(..., ge=0, le=100, examples=[85])
@@ -154,7 +159,10 @@ class StageInfo(BaseModel):
 
 
 class TradePlan(BaseModel):
-    verdict: str = Field(..., examples=["AVOID", "BUY ON BREAKOUT", "BUY ON WEAKNESS", "TAKE PROFIT", "HOLD"])
+    verdict: str = Field(
+        ...,
+        examples=["NO SIGNAL", "AVOID", "BUY ON BREAKOUT", "BUY ON WEAKNESS", "TAKE PROFIT", "HOLD"],
+    )
     current_price: float
     buy_area_min: float | None = None
     buy_area_max: float | None = None
@@ -162,13 +170,21 @@ class TradePlan(BaseModel):
     target_1: float | None = None
     target_2: float | None = None
     risk_reward_ratio: str = Field(..., examples=["1:2.5", "N/A"])
+    atr_14: float | None = None
+    recommended_shares: int | None = None
+    recommended_lots: int | None = None
+    position_size_pct: float | None = None
+    risk_per_trade_pct: float = 1.0
+    account_equity_assumed: float | None = None
     rationale: str
 
 
 class ScenarioProjection(BaseModel):
     name: str = Field(..., examples=["Bullish Rebound", "Bearish Continuation", "Base Consolidation"])
     direction: str = Field(..., examples=["UP", "DOWN", "SIDEWAYS"])
-    probability_pct: int = Field(..., ge=0, le=100)
+    probability_pct: int = Field(..., ge=0, le=100, description="Legacy alias for evidence_score (not a calibrated probability)")
+    evidence_score: int = Field(default=0, ge=0, le=100, description="Unweighted multi-pillar evidence score (0-100)")
+    is_calibrated_probability: bool = False
     trigger_condition: str
     price_target: float | None = None
     price_target_pct: float | None = None
@@ -228,6 +244,7 @@ class RelativeStrengthMetrics(BaseModel):
 
 class WatchlistCorrelationRequest(BaseModel):
     tickers: list[str] = Field(default_factory=list, description="List of ticker symbols to correlate (max 16)")
+    frequency: str = Field(default="auto", pattern="^(auto|daily|weekly)$", description="Return frequency: auto uses weekly when mixing market timezones")
 
 
 class WatchlistCorrelationResponse(BaseModel):
@@ -237,6 +254,8 @@ class WatchlistCorrelationResponse(BaseModel):
     lambda_plus: float
     signal_count: int
     noise_count: int
+    frequency_used: str = "daily"
+    is_mixed_timezone: bool = False
     interpretation: str
 
 
@@ -347,6 +366,7 @@ class HoldingPerformance(BaseModel):
     current_value_native: float
     current_value_base: float
     cost_value_base: float
+    fees_base: float = 0.0
     unrealized_pnl_base: float
     unrealized_pnl_percent: float
     weight_percent: float
@@ -356,7 +376,9 @@ class HoldingPerformance(BaseModel):
     fx_contribution_base: float
     est_annual_dividend_gross: float
     est_annual_dividend_net: float
+    dividend_tax_rate_pct: float = 0.0
     us_withholding_tax_applied: bool
+    id_withholding_tax_applied: bool = False
     is_us_situs: bool
     is_above_8pct_cap: bool
     is_above_12pct_trim: bool
@@ -385,21 +407,86 @@ class PortfolioAnalysisResponse(BaseModel):
     as_of: str
     total_cost_base: float
     total_value_base: float
+    total_fees_base: float = 0.0
     unrealized_pnl_base: float
     unrealized_pnl_percent: float
     total_stock_move_pnl_base: float
     total_fx_move_pnl_base: float
     total_annual_dividend_gross_base: float
     total_annual_dividend_net_base: float
+    total_actual_dividends_net_base: float = 0.0
+    total_cashflows_net_base: float = 0.0
+    twrr_pct: float | None = None
+    modified_dietz_pct: float | None = None
     holdings: list[HoldingPerformance]
     allocation: PortfolioAllocationBreakdown
     risk: PortfolioRiskMetrics
     benchmark_comparison: dict[str, float]
 
 
+class PortfolioCashflowItem(BaseModel):
+    id: str
+    flow_date: str  # ISO YYYY-MM-DD
+    flow_type: str = Field(..., pattern="^(DEPOSIT|WITHDRAWAL)$")
+    amount: float = Field(..., gt=0)
+    currency: str = "SGD"
+    notes: str | None = None
+
+
+class PortfolioDividendItem(BaseModel):
+    id: str
+    ticker: str
+    ex_date: str | None = None
+    pay_date: str  # ISO YYYY-MM-DD
+    gross_amount: float = Field(..., ge=0)
+    currency: str = "USD"
+    tax_rate_pct: float | None = Field(default=None, ge=0, le=100)
+    tax_withheld: float = Field(default=0.0, ge=0)
+    net_amount: float = Field(..., ge=0)
+    notes: str | None = None
+
+
 class PortfolioAnalyzeRequest(BaseModel):
     base_currency: str = "SGD"
     holdings: list[PortfolioHoldingItem]
+    id_dividend_tax_rate: float = Field(default=0.20, ge=0.0, le=0.50)
+
+
+class BacktestTradeRecord(BaseModel):
+    entry_date: str
+    exit_date: str
+    verdict: str
+    entry_price: float
+    exit_price: float
+    stop_loss: float
+    shares: int
+    position_pct: float
+    return_pct: float
+    pnl: float
+    exit_reason: str
+
+
+class BacktestResponse(BaseModel):
+    ticker: str
+    benchmark_ticker: str
+    start_date: str
+    end_date: str
+    bars_tested: int
+    initial_capital: float
+    final_equity: float
+    strategy_total_return_pct: float
+    benchmark_total_return_pct: float
+    excess_return_pct: float
+    strategy_cagr_pct: float
+    benchmark_cagr_pct: float
+    max_drawdown_pct: float
+    benchmark_max_drawdown_pct: float
+    sharpe_ratio: float
+    total_trades: int
+    win_rate_pct: float
+    profit_factor: float
+    trades: list[BacktestTradeRecord] = Field(default_factory=list)
+    equity_curve: list[dict[str, float | str]] = Field(default_factory=list)
 
 
 # ==========================================

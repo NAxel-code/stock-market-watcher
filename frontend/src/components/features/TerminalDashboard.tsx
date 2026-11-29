@@ -274,7 +274,7 @@ export function TerminalDashboard() {
   const [newsFilter, setNewsFilter] = useState<string>('ALL')
   const [scheduleFilter, setScheduleFilter] = useState<string>('ALL')
   const { watchlist, streamStatus, triggeredAlerts, displayCurrency, fxRates, language } = useUIStore()
-  const baseCurrency = displayCurrency === 'NATIVE' ? 'SGD' : displayCurrency
+  const baseCurrency = displayCurrency === 'NATIVE' ? 'USD' : displayCurrency
   const isId = language === 'id'
 
   const coreTickers = useMemo(
@@ -457,7 +457,7 @@ export function TerminalDashboard() {
             {`${unrealizedPnlValue >= 0 ? '+' : ''}${formatCurrency(unrealizedPnlValue, baseCurrency)}`}
           </div>
           <div className="text-[11px] text-[#71717a] mt-1 font-sans">
-            {isId ? 'Alpha saham + L/R valas bersih' : 'Stock alpha + FX net P&L'}
+            {isId ? 'Gerak saham + L/R valas bersih' : 'Stock move + FX net P&L'}
           </div>
           <div className="text-[10px] text-[#71717a] mt-2.5 pt-2 border-t border-[#1c1c21]">
             {portfolioSnap

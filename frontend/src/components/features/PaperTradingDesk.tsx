@@ -11,11 +11,12 @@ import {
   formatCurrency,
   formatPercent,
   isIdxTicker,
+  isSgxTicker,
   getIdxTickSize,
   snapToIdxTick,
   stepIdxPrice,
-  calculateLotValue,
-  calculateEstimatedFee,
+  getBrokerFeeRate,
+  roundBrokerFee,
 } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -52,13 +53,15 @@ export function PaperTradingDesk({
   volume,
 }: PaperTradingDeskProps) {
   const isIdx = isIdxTicker(ticker) || currency === 'IDR'
-  const actualCurrency: 'IDR' | 'USD' = isIdx ? 'IDR' : 'USD'
+  const isSgx = isSgxTicker(ticker) || currency === 'SGD'
+  const actualCurrency: 'IDR' | 'SGD' | 'USD' = isIdx ? 'IDR' : isSgx ? 'SGD' : 'USD'
   const [showAlmgrenChriss, setShowAlmgrenChriss] = useState<boolean>(false)
 
   // Store access
   const {
     cashBalanceIDR,
     cashBalanceUSD,
+    cashBalanceSGD,
     positions,
     history,
     openPosition,
@@ -71,7 +74,12 @@ export function PaperTradingDesk({
   const { data: deskData } = useStockDesk(ticker)
 
   const activePosition = getPositionForTicker(ticker)
-  const cashBalance = actualCurrency === 'IDR' ? cashBalanceIDR : cashBalanceUSD
+  const cashBalance =
+    actualCurrency === 'IDR'
+      ? cashBalanceIDR
+      : actualCurrency === 'SGD'
+      ? cashBalanceSGD
+      : cashBalanceUSD
 
   // Form states
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY')
@@ -90,8 +98,8 @@ export function PaperTradingDesk({
 
   // Calculations
   const grossCapital = effectivePrice * totalShares
-  const feeRate = side === 'BUY' ? 0.0015 : 0.0025
-  const estimatedFee = Math.round(grossCapital * feeRate)
+  const feeRate = getBrokerFeeRate(ticker, actualCurrency, side)
+  const estimatedFee = roundBrokerFee(grossCapital * feeRate, actualCurrency)
   const totalCapitalRequired = grossCapital + estimatedFee
 
   const tpNum = parseFloat(takeProfit) || 0
@@ -231,19 +239,32 @@ export function PaperTradingDesk({
 
   const totalPortfolioEquity = cashBalance + totalOpenPositionValue
 
-  // Almgren-Chriss Market Impact Model
+  // Estimated Price Impact Model
   const executionModel = useMemo(() => {
-    const adv = volume && volume > 0 ? volume : 15_000_000
+    const hasRealVolume = typeof volume === 'number' && volume > 0
+    if (!hasRealVolume) {
+      return {
+        hasRealVolume: false,
+        adv: null,
+        participationRate: 'N/A',
+        slippagePct: 'N/A',
+        slippageCost: null,
+        impactPerShare: null,
+        isRetail: lots < 500,
+      }
+    }
+
+    const adv = volume
     const participationRate = (totalShares / adv) * 100
     const isRetail = lots < 500 && participationRate < 0.1
 
-    // Power-law slippage estimate
     const rawSlippagePct = 0.12 * Math.pow(totalShares / (adv * 0.1), 0.6)
     const slippagePct = Math.min(Math.max(rawSlippagePct, 0.01), 5.0)
     const slippageCost = Math.round(grossCapital * (slippagePct / 100))
     const impactPerShare = Math.round(effectivePrice * (slippagePct / 100))
 
     return {
+      hasRealVolume: true,
       adv,
       participationRate: participationRate.toFixed(3),
       slippagePct: slippagePct.toFixed(2),
@@ -259,8 +280,8 @@ export function PaperTradingDesk({
       const grossDiff = p.side === 'BUY'
         ? (p.currentPrice - p.entryPrice) * p.shares
         : (p.entryPrice - p.currentPrice) * p.shares
-      const exitFeeRate = p.side === 'BUY' ? 0.0025 : 0.0015
-      const exitFee = Math.round(p.currentPrice * p.shares * exitFeeRate)
+      const exitFeeRate = getBrokerFeeRate(p.ticker, p.currency, p.side === 'BUY' ? 'SELL' : 'BUY')
+      const exitFee = roundBrokerFee(p.currentPrice * p.shares * exitFeeRate, p.currency)
       return sum + (grossDiff - exitFee)
     }, 0)
 
@@ -562,24 +583,28 @@ export function PaperTradingDesk({
               )}
             </div>
 
-            {/* Integrated Almgren-Chriss Market Impact & Lot Execution */}
+            {/* Integrated Estimated Price Impact & Lot Execution */}
             {isIdx && (
               <div className="space-y-2 rounded bg-[#09090b] p-2.5 border border-[#222226]">
                 <div className="flex items-center justify-between text-[11px] font-mono">
                   <span className="text-[#a1a1aa] flex items-center gap-1.5 font-semibold">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    {executionModel.isRetail ? 'Retail Execution (< 500 lots)' : 'Institutional Execution'}
+                    {executionModel.isRetail ? 'Retail Execution (< 500 lots)' : 'Large Lot Execution'}
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowAlmgrenChriss(!showAlmgrenChriss)}
                     className="text-[#f4f4f5] hover:underline text-[10px] cursor-pointer"
                   >
-                    {showAlmgrenChriss ? 'Hide Impact Model' : 'Impact Model (Almgren-Chriss)'}
+                    {showAlmgrenChriss ? 'Hide Impact Model' : 'Est. Price Impact'}
                   </button>
                 </div>
 
-                {executionModel.isRetail && !showAlmgrenChriss ? (
+                {!executionModel.hasRealVolume ? (
+                  <div className="text-[10px] text-[#71717a] font-mono">
+                    Price impact unavailable: live daily volume not reported for {ticker}.
+                  </div>
+                ) : executionModel.isRetail && !showAlmgrenChriss ? (
                   <div className="text-[10px] text-[#71717a] font-mono">
                     Standard Retail Order ({lots} lot): Zero adverse price impact (Participation: {executionModel.participationRate}% of ADV).
                   </div>
@@ -591,9 +616,11 @@ export function PaperTradingDesk({
                         <span className="font-bold text-[#f4f4f5]">{executionModel.participationRate}%</span>
                       </div>
                       <div className="bg-[#141418] p-1.5 rounded border border-[#222226]">
-                        <span className="text-[9px] text-[#71717a] block uppercase">Est. Slippage Impact</span>
+                        <span className="text-[9px] text-[#71717a] block uppercase">Est. Price Impact</span>
                         <span className="font-bold text-amber-400">~{executionModel.slippagePct}%</span>
-                        <span className="text-[9px] text-[#71717a] block">({formatCurrency(executionModel.slippageCost, 'IDR')})</span>
+                        <span className="text-[9px] text-[#71717a] block">
+                          ({executionModel.slippageCost !== null ? formatCurrency(executionModel.slippageCost, 'IDR') : 'N/A'})
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -714,7 +741,7 @@ export function PaperTradingDesk({
                   <span className="text-[#f4f4f5] tabular-nums">{formatCurrency(grossCapital, actualCurrency)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#71717a]">Est. Broker Fee ({side === 'BUY' ? '0.15%' : '0.25%'}):</span>
+                  <span className="text-[#71717a]">Est. Broker Fee ({(feeRate * 100).toFixed(2)}%):</span>
                   <span className="text-[#a1a1aa] tabular-nums">{formatCurrency(estimatedFee, actualCurrency)}</span>
                 </div>
                 <div className="flex justify-between pt-1 border-t border-[#222226] font-bold">

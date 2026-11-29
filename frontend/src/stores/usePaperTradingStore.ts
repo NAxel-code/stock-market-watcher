@@ -1,7 +1,15 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { isIdxTicker } from '@/lib/formatters'
+import {
+  formatCurrency,
+  getBrokerFeeRate,
+  isIdxTicker,
+  isSgxTicker,
+  roundBrokerFee,
+} from '@/lib/formatters'
 import { fetchPersistedPaperState, resetPersistedPaperState, savePersistedPaperState } from '@/lib/api'
+
+export type PaperCurrency = 'IDR' | 'USD' | 'SGD'
 
 export interface PaperPosition {
   id: string
@@ -14,7 +22,7 @@ export interface PaperPosition {
   currentPrice: number
   takeProfit?: number
   stopLoss?: number
-  currency: 'IDR' | 'USD'
+  currency: PaperCurrency
   feePaid: number
   openedAt: string
 }
@@ -27,7 +35,7 @@ export interface PaperTradeHistory {
   lots?: number
   entryPrice: number
   exitPrice: number
-  currency: 'IDR' | 'USD'
+  currency: PaperCurrency
   realizedPnl: number
   realizedPnlPercent: number
   feePaid: number
@@ -38,10 +46,10 @@ export interface PaperTradeHistory {
 interface PaperTradingState {
   cashBalanceIDR: number
   cashBalanceUSD: number
+  cashBalanceSGD: number
   positions: PaperPosition[]
   history: PaperTradeHistory[]
 
-  // Actions
   openPosition: (params: {
     ticker: string
     companyName?: string
@@ -52,7 +60,7 @@ interface PaperTradingState {
     currentPrice: number
     takeProfit?: number
     stopLoss?: number
-    currency?: 'IDR' | 'USD'
+    currency?: PaperCurrency
   }) => { success: boolean; message: string; positionId?: string }
 
   closePosition: (positionId: string, exitPrice?: number) => { success: boolean; message: string; pnl?: number }
@@ -70,6 +78,20 @@ interface PaperTradingState {
 
 const INITIAL_CASH_IDR = 100_000_000 // Rp 100 Juta
 const INITIAL_CASH_USD = 10_000 // $10,000
+const INITIAL_CASH_SGD = 10_000 // S$10,000
+
+function _resolvePaperCurrency(symbol: string, explicit?: PaperCurrency): PaperCurrency {
+  if (explicit) return explicit
+  if (isIdxTicker(symbol)) return 'IDR'
+  if (isSgxTicker(symbol)) return 'SGD'
+  return 'USD'
+}
+
+function _balanceKey(curr: PaperCurrency): 'cashBalanceIDR' | 'cashBalanceSGD' | 'cashBalanceUSD' {
+  if (curr === 'IDR') return 'cashBalanceIDR'
+  if (curr === 'SGD') return 'cashBalanceSGD'
+  return 'cashBalanceUSD'
+}
 
 function _pushPaperToCloud(state: Pick<PaperTradingState, 'cashBalanceUSD' | 'positions' | 'history'>) {
   if (typeof window === 'undefined') return
@@ -107,14 +129,15 @@ export const usePaperTradingStore = create<PaperTradingState>()(
     (set, get) => ({
       cashBalanceIDR: INITIAL_CASH_IDR,
       cashBalanceUSD: INITIAL_CASH_USD,
+      cashBalanceSGD: INITIAL_CASH_SGD,
       positions: [],
       history: [],
 
       openPosition: (params) => {
         const symbol = params.ticker.toUpperCase()
-        const currency = params.currency || (isIdxTicker(symbol) ? 'IDR' : 'USD')
-        const isIDR = currency === 'IDR'
-        const currentBalance = isIDR ? get().cashBalanceIDR : get().cashBalanceUSD
+        const currency = _resolvePaperCurrency(symbol, params.currency)
+        const balKey = _balanceKey(currency)
+        const currentBalance = get()[balKey] ?? 0
 
         // If user is placing a SELL order and already has an open LONG position
         if (params.side === 'SELL') {
@@ -123,20 +146,22 @@ export const usePaperTradingStore = create<PaperTradingState>()(
           )
 
           if (existingLong) {
-            // Full position exit
             if (params.shares >= existingLong.shares) {
               return get().closePosition(existingLong.id, params.entryPrice)
             }
 
-            // Partial position trim / partial sell
             const soldShares = params.shares
             const grossExitValue = params.entryPrice * soldShares
-            const exitFee = Math.round(grossExitValue * 0.0025)
+            const exitRate = getBrokerFeeRate(symbol, existingLong.currency, 'SELL')
+            const exitFee = roundBrokerFee(grossExitValue * exitRate, existingLong.currency)
             const netExitProceeds = grossExitValue - exitFee
 
             const grossEntryValue = existingLong.entryPrice * soldShares
-            const proRataEntryFee = Math.round(existingLong.feePaid * (soldShares / existingLong.shares))
-            const totalFees = proRataEntryFee + exitFee
+            const proRataEntryFee = roundBrokerFee(
+              existingLong.feePaid * (soldShares / existingLong.shares),
+              existingLong.currency
+            )
+            const totalFees = roundBrokerFee(proRataEntryFee + exitFee, existingLong.currency)
 
             const realizedPnl = (grossExitValue - grossEntryValue) - totalFees
             const realizedPnlPercent = grossEntryValue > 0 ? (realizedPnl / grossEntryValue) * 100 : 0
@@ -162,55 +187,41 @@ export const usePaperTradingStore = create<PaperTradingState>()(
               closedAt: new Date().toISOString(),
             }
 
-            if (isIDR) {
-              set((s) => ({
-                cashBalanceIDR: s.cashBalanceIDR + netExitProceeds,
-                positions: s.positions.map((p) =>
-                  p.id === existingLong.id
-                    ? {
-                        ...p,
-                        shares: remainingShares,
-                        lots: remainingLots,
-                        feePaid: p.feePaid - proRataEntryFee,
-                      }
-                    : p
-                ),
-                history: [historyRecord, ...s.history],
-              }))
-            } else {
-              set((s) => ({
-                cashBalanceUSD: s.cashBalanceUSD + netExitProceeds,
-                positions: s.positions.map((p) =>
-                  p.id === existingLong.id
-                    ? {
-                        ...p,
-                        shares: remainingShares,
-                        lots: remainingLots,
-                        feePaid: p.feePaid - proRataEntryFee,
-                      }
-                    : p
-                ),
-                history: [historyRecord, ...s.history],
-              }))
-            }
+            const posBalKey = _balanceKey(existingLong.currency)
+            set((s) => ({
+              [posBalKey]: (s[posBalKey] ?? 0) + netExitProceeds,
+              positions: s.positions.map((p) =>
+                p.id === existingLong.id
+                  ? {
+                      ...p,
+                      shares: remainingShares,
+                      lots: remainingLots,
+                      feePaid: Math.max(0, roundBrokerFee(p.feePaid - proRataEntryFee, existingLong.currency)),
+                    }
+                  : p
+              ),
+              history: [historyRecord, ...s.history],
+            }))
+
+            _pushPaperToCloud(get())
 
             return {
               success: true,
-              message: `Partially sold ${soldShares.toLocaleString()} shares of ${symbol}. Realized P&L: ${realizedPnl >= 0 ? '+' : ''}${isIDR ? `Rp ${realizedPnl.toLocaleString('id-ID')}` : `$${realizedPnl.toFixed(2)}`}`,
+              message: `Partially sold ${soldShares.toLocaleString()} shares of ${symbol}. Realized P&L: ${realizedPnl >= 0 ? '+' : ''}${formatCurrency(realizedPnl, existingLong.currency)}`,
             }
           }
         }
 
         // Opening a new position (BUY or short SELL)
         const grossValue = params.entryPrice * params.shares
-        const feeRate = params.side === 'BUY' ? 0.0015 : 0.0025
-        const fee = Math.round(grossValue * feeRate)
+        const feeRate = getBrokerFeeRate(symbol, currency, params.side)
+        const fee = roundBrokerFee(grossValue * feeRate, currency)
         const totalCapitalRequired = grossValue + fee
 
         if (currentBalance < totalCapitalRequired) {
           return {
             success: false,
-            message: `Insufficient virtual cash. Required: ${currency === 'IDR' ? `Rp ${totalCapitalRequired.toLocaleString('id-ID')}` : `$${totalCapitalRequired.toFixed(2)}`}, Available: ${currency === 'IDR' ? `Rp ${currentBalance.toLocaleString('id-ID')}` : `$${currentBalance.toFixed(2)}`}`,
+            message: `Insufficient virtual cash. Required: ${formatCurrency(totalCapitalRequired, currency)}, Available: ${formatCurrency(currentBalance, currency)}`,
           }
         }
 
@@ -230,17 +241,10 @@ export const usePaperTradingStore = create<PaperTradingState>()(
           openedAt: new Date().toISOString(),
         }
 
-        if (isIDR) {
-          set((state) => ({
-            cashBalanceIDR: state.cashBalanceIDR - totalCapitalRequired,
-            positions: [newPosition, ...state.positions],
-          }))
-        } else {
-          set((state) => ({
-            cashBalanceUSD: state.cashBalanceUSD - totalCapitalRequired,
-            positions: [newPosition, ...state.positions],
-          }))
-        }
+        set((state) => ({
+          [balKey]: (state[balKey] ?? 0) - totalCapitalRequired,
+          positions: [newPosition, ...state.positions],
+        }))
 
         _pushPaperToCloud(get())
 
@@ -260,33 +264,28 @@ export const usePaperTradingStore = create<PaperTradingState>()(
         }
 
         const exitPrice = exitPriceOverride !== undefined ? exitPriceOverride : position.currentPrice
-        const isIDR = position.currency === 'IDR'
+        const balKey = _balanceKey(position.currency)
 
         const grossExitValue = exitPrice * position.shares
-        // Exit fee: 0.25% for selling long position, 0.15% for buying to cover short
-        const exitFeeRate = position.side === 'BUY' ? 0.0025 : 0.0015
-        const exitFee = Math.round(grossExitValue * exitFeeRate)
+        const exitSide = position.side === 'BUY' ? 'SELL' : 'BUY'
+        const exitFeeRate = getBrokerFeeRate(position.ticker, position.currency, exitSide)
+        const exitFee = roundBrokerFee(grossExitValue * exitFeeRate, position.currency)
         const netExitProceeds = grossExitValue - exitFee
 
-        // Gross entry value and total transaction fees
         const grossEntryValue = position.entryPrice * position.shares
-        const totalFees = position.feePaid + exitFee
+        const totalFees = roundBrokerFee(position.feePaid + exitFee, position.currency)
 
-        // Realized PnL:
-        // Long (BUY): (Exit - Entry) - Total Fees
-        // Short (SELL): (Entry - Exit) - Total Fees
-        const realizedPnl = position.side === 'BUY'
-          ? (grossExitValue - grossEntryValue) - totalFees
-          : (grossEntryValue - grossExitValue) - totalFees
+        const realizedPnl =
+          position.side === 'BUY'
+            ? grossExitValue - grossEntryValue - totalFees
+            : grossEntryValue - grossExitValue - totalFees
 
         const realizedPnlPercent = grossEntryValue > 0 ? (realizedPnl / grossEntryValue) * 100 : 0
 
-        // Cash credited back to account:
-        // Long: net exit proceeds
-        // Short: returned collateral (grossEntryValue + position.feePaid) + realizedPnl
-        const cashCredit = position.side === 'BUY'
-          ? netExitProceeds
-          : (grossEntryValue + position.feePaid) + realizedPnl
+        const cashCredit =
+          position.side === 'BUY'
+            ? netExitProceeds
+            : grossEntryValue + position.feePaid + realizedPnl
 
         const historyRecord: PaperTradeHistory = {
           id: `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -304,25 +303,17 @@ export const usePaperTradingStore = create<PaperTradingState>()(
           closedAt: new Date().toISOString(),
         }
 
-        if (isIDR) {
-          set((s) => ({
-            cashBalanceIDR: Math.max(0, s.cashBalanceIDR + cashCredit),
-            positions: s.positions.filter((p) => p.id !== positionId),
-            history: [historyRecord, ...s.history],
-          }))
-        } else {
-          set((s) => ({
-            cashBalanceUSD: Math.max(0, s.cashBalanceUSD + cashCredit),
-            positions: s.positions.filter((p) => p.id !== positionId),
-            history: [historyRecord, ...s.history],
-          }))
-        }
+        set((s) => ({
+          [balKey]: Math.max(0, (s[balKey] ?? 0) + cashCredit),
+          positions: s.positions.filter((p) => p.id !== positionId),
+          history: [historyRecord, ...s.history],
+        }))
 
         _pushPaperToCloud(get())
 
         return {
           success: true,
-          message: `Position closed at ${isIDR ? `Rp ${exitPrice.toLocaleString('id-ID')}` : `$${exitPrice.toFixed(2)}`}. Realized P&L: ${realizedPnl >= 0 ? '+' : ''}${isIDR ? `Rp ${realizedPnl.toLocaleString('id-ID')}` : `$${realizedPnl.toFixed(2)}`}`,
+          message: `Position closed at ${formatCurrency(exitPrice, position.currency)}. Realized P&L: ${realizedPnl >= 0 ? '+' : ''}${formatCurrency(realizedPnl, position.currency)}`,
           pnl: realizedPnl,
         }
       },
@@ -351,6 +342,7 @@ export const usePaperTradingStore = create<PaperTradingState>()(
         set({
           cashBalanceIDR: INITIAL_CASH_IDR,
           cashBalanceUSD: INITIAL_CASH_USD,
+          cashBalanceSGD: INITIAL_CASH_SGD,
           positions: [],
           history: [],
         })
@@ -377,7 +369,7 @@ export const usePaperTradingStore = create<PaperTradingState>()(
                 shares: p.shares,
                 entryPrice: p.entry_price,
                 currentPrice: p.current_price,
-                currency: p.currency === 'IDR' ? 'IDR' : 'USD',
+                currency: p.currency === 'IDR' ? 'IDR' : p.currency === 'SGD' ? 'SGD' : 'USD',
                 takeProfit: p.take_profit ?? undefined,
                 stopLoss: p.stop_loss ?? undefined,
                 feePaid: 0,

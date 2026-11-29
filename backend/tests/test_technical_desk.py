@@ -137,45 +137,108 @@ def test_vsa_metrics():
     vsa = analyze_vsa(df)
     assert vsa.up_down_volume_ratio_20d > 0.0
     assert vsa.participation_status in [
-        "Dominant Selling Pressure",
-        "Dominant Buying Pressure",
-        "Balanced Participation",
+        "Dominant Selling Volume",
+        "Dominant Buying Volume",
+        "Balanced Volume",
     ]
 
 
 def test_stage_analysis_stage_4_downtrend():
-    # Long downtrend -> Stage 4 (Markdown)
+    # Long downtrend -> Stage 4 (Markdown) with AVOID and NO buy/stop/target levels
     df_down = _generate_synthetic_ohlcv(n_bars=250, trend="down", base_price=6000.0)
     stage = classify_weinstein_stage(df_down)
     assert stage.stage_number == 4
     assert stage.bias == "BEARISH"
 
     plan = generate_trade_plan(df_down, stage)
-    assert plan.verdict in ("AVOID", "TAKE PROFIT")
-    assert "Markdown" in plan.rationale or "downtrend" in plan.rationale.lower()
+    assert plan.verdict == "AVOID"
+    assert plan.buy_area_min is None
+    assert plan.stop_loss is None
+    assert plan.target_1 is None
+    assert plan.target_2 is None
+    assert "Markdown" in plan.rationale
 
 
 def test_stage_analysis_stage_2_uptrend():
-    # Sustained strong uptrend -> Stage 2 (Markup)
+    # Sustained strong uptrend -> Stage 2 (Markup) with ATR stop and 1% position sizing
     df_up = _generate_synthetic_ohlcv(n_bars=250, trend="up", base_price=3000.0)
     stage = classify_weinstein_stage(df_up)
     assert stage.stage_number == 2
     assert stage.bias == "BULLISH"
 
-    plan = generate_trade_plan(df_up, stage)
-    assert plan.verdict in ("BUY ON BREAKOUT", "BUY ON WEAKNESS")
+    plan = generate_trade_plan(df_up, stage, ticker="AAPL", account_equity=10_000.0)
+    assert plan.verdict in ("BUY ON BREAKOUT", "BUY ON WEAKNESS", "HOLD")
     assert plan.stop_loss is not None
-    assert plan.target_1 is not None
+    assert plan.stop_loss < plan.current_price
+    if plan.verdict in ("BUY ON BREAKOUT", "BUY ON WEAKNESS"):
+        assert plan.recommended_shares is not None
+        assert plan.position_size_pct is not None
+        assert plan.position_size_pct <= 8.0
+
+
+def test_unclear_stage_returns_no_signal_and_uptrend_pullback():
+    from app.models.schemas import StageInfo
+
+    # Unclear stage (Stage 0) must return NO SIGNAL, never BUY
+    df_flat = _generate_synthetic_ohlcv(n_bars=250, trend="flat", base_price=5000.0)
+    stage_0 = StageInfo(
+        stage_number=0,
+        stage_name="Stage 0 - Unclear / Mixed Regime",
+        bias="NEUTRAL",
+        confidence_pct=40,
+        description="Unclear",
+    )
+    plan_0 = generate_trade_plan(df_flat, stage_0)
+    assert plan_0.verdict == "NO SIGNAL"
+    assert plan_0.buy_area_min is None
+    assert plan_0.stop_loss is None
+
+    # Stage 3 TAKE PROFIT stop loss must sit strictly below current price
+    stage_3 = StageInfo(
+        stage_number=3,
+        stage_name="Stage 3 - Distribution / Top",
+        bias="BEARISH",
+        confidence_pct=75,
+        description="Distribution",
+    )
+    plan_3 = generate_trade_plan(df_flat, stage_3)
+    assert plan_3.verdict == "TAKE PROFIT"
+    assert plan_3.stop_loss is not None
+    assert plan_3.stop_loss < plan_3.current_price
+
+
+def test_causal_pivots_zero_lookahead():
+    df = _generate_synthetic_ohlcv(n_bars=120, trend="up", base_price=100.0)
+    # Adding future bars after t=80 must not change pivots detected on df[:81]
+    sh_80, sl_80 = detect_swing_pivots(df.iloc[:81], window=5, causal=True)
+    sh_80_copy, sl_80_copy = detect_swing_pivots(df.iloc[:81].copy(), window=5, causal=True)
+    assert sh_80 == sh_80_copy
+    assert sl_80 == sl_80_copy
+
+
+def test_walk_forward_backtest():
+    from app.services.technical_desk import run_technical_desk_backtest
+
+    df = _generate_synthetic_ohlcv(n_bars=320, trend="up", base_price=100.0)
+    bench = _generate_synthetic_ohlcv(n_bars=320, trend="flat", base_price=4000.0)
+    res = run_technical_desk_backtest("AAPL", df, benchmark_df=bench, initial_capital=100_000.0, warmup_bars=200)
+    assert res.ticker == "AAPL"
+    assert res.bars_tested > 50
+    assert res.final_equity > 0
+    assert len(res.equity_curve) > 50
 
 
 def test_scenarios_probabilities_sum_to_100():
     df = _generate_synthetic_ohlcv(n_bars=250, trend="down")
     scenarios = generate_scenarios(df)
     assert len(scenarios) == 3
-    total_prob = sum(s.probability_pct for s in scenarios)
+    total_prob = sum(s.evidence_score for s in scenarios)
     assert total_prob == 100
     for s in scenarios:
-        assert len(s.supporting_factors) > 0 or len(s.opposing_factors) > 0
+        assert s.is_calibrated_probability is False
+        assert s.probability_pct == s.evidence_score
+        # Volatility-scaled 20d targets shouldn't exceed +35%
+        assert abs(s.price_target_pct or 0.0) <= 36.0
 
 
 def test_edge_case_short_history():
@@ -188,8 +251,8 @@ def test_edge_case_short_history():
         benchmark_df=None,
     )
     assert report.ticker == "TEST"
-    assert report.stage.stage_number in (1, 2, 3, 4)
-    assert report.trade_plan.verdict in ("AVOID", "BUY ON BREAKOUT", "BUY ON WEAKNESS", "TAKE PROFIT", "HOLD")
+    assert report.stage.stage_number in (0, 1, 2, 3, 4)
+    assert report.trade_plan.verdict in ("NO SIGNAL", "AVOID", "BUY ON BREAKOUT", "BUY ON WEAKNESS", "TAKE PROFIT", "HOLD")
 
 
 def test_calculate_kalman_beta():

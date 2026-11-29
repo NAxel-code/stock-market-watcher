@@ -1,6 +1,6 @@
 'use client'
 
-import React from 'react'
+import React, { useState } from 'react'
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  FlaskConical,
   Layers,
   Percent,
   RefreshCw,
@@ -20,7 +21,9 @@ import {
   Zap,
 } from 'lucide-react'
 import { useStockDesk } from '@/hooks/useStockDesk'
+import { fetchStockBacktest } from '@/lib/api'
 import { formatCurrency, formatPercent } from '@/lib/formatters'
+import type { BacktestResponse } from '@/types/stock'
 
 interface AnalysisDeskTabProps {
   ticker: string
@@ -28,6 +31,22 @@ interface AnalysisDeskTabProps {
 
 export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
   const { data: desk, isLoading, isError, error, refetch } = useStockDesk(ticker)
+  const [backtest, setBacktest] = useState<BacktestResponse | null>(null)
+  const [isBacktesting, setIsBacktesting] = useState(false)
+  const [backtestError, setBacktestError] = useState<string | null>(null)
+
+  const handleRunBacktest = async () => {
+    setIsBacktesting(true)
+    setBacktestError(null)
+    try {
+      const res = await fetchStockBacktest(ticker, '2y')
+      setBacktest(res)
+    } catch (err) {
+      setBacktestError(err instanceof Error ? err.message : 'Backtest failed')
+    } finally {
+      setIsBacktesting(false)
+    }
+  }
 
   if (isLoading) {
     return (
@@ -69,6 +88,11 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
 
   // Verdict style mapping
   const verdictConfig = {
+    'NO SIGNAL': {
+      bg: 'bg-zinc-900/80 border-zinc-700 text-zinc-300',
+      badge: 'bg-zinc-700 text-zinc-100',
+      icon: Compass,
+    },
     AVOID: {
       bg: 'bg-rose-500/10 border-rose-500/30 text-rose-400',
       badge: 'bg-rose-500 text-zinc-950',
@@ -222,12 +246,12 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
                     trade_plan.buy_area_max,
                     desk.currency
                   )}`
-                : 'Wait for base'}
+                : 'N/A'}
             </div>
           </div>
 
           <div className="rounded-xl bg-zinc-950/70 border border-zinc-800/80 p-3">
-            <span className="text-[11px] font-medium text-zinc-400">Stop Loss</span>
+            <span className="text-[11px] font-medium text-zinc-400">Stop Loss (ATR)</span>
             <div className="mt-1 text-base font-bold font-mono text-rose-400">
               {trade_plan.stop_loss ? formatCurrency(trade_plan.stop_loss, desk.currency) : 'N/A'}
             </div>
@@ -241,9 +265,11 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
           </div>
 
           <div className="rounded-xl bg-zinc-950/70 border border-zinc-800/80 p-3 col-span-2 md:col-span-1">
-            <span className="text-[11px] font-medium text-zinc-400">Target 2 (Extended)</span>
-            <div className="mt-1 text-base font-bold font-mono text-cyan-400">
-              {trade_plan.target_2 ? formatCurrency(trade_plan.target_2, desk.currency) : 'N/A'}
+            <span className="text-[11px] font-medium text-zinc-400">1% Risk Size (8% Cap)</span>
+            <div className="mt-1 text-sm font-bold font-mono text-cyan-400">
+              {trade_plan.recommended_shares && trade_plan.recommended_shares > 0
+                ? `${trade_plan.recommended_shares.toLocaleString()} sh (${trade_plan.position_size_pct?.toFixed(1)}%)`
+                : 'N/A'}
             </div>
           </div>
         </div>
@@ -262,7 +288,7 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
               20-Bar Conditional Scenarios
             </h3>
           </div>
-          <span className="text-[11px] text-zinc-400">Probabilistic evidence-weighted model</span>
+          <span className="text-[11px] text-zinc-400">Evidence score (not calibrated probability)</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -495,7 +521,7 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-zinc-200 flex items-center gap-1.5">
-              <TrendingUp className="h-4 w-4 text-emerald-400" /> Momentum & Buying Pressure (CMF)
+              <TrendingUp className="h-4 w-4 text-emerald-400" /> Momentum &amp; Volume Flow (CMF)
             </span>
             <span
               className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
@@ -506,7 +532,7 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
                   : 'bg-zinc-800 text-zinc-300'
               }`}
             >
-              CMF {momentum.cmf_20}
+              CMF {momentum.cmf_20} ({momentum.cmf_status === 'NET_INFLOW' ? 'Pos. Flow' : momentum.cmf_status === 'NET_OUTFLOW' ? 'Neg. Flow' : 'Neutral'})
             </span>
           </div>
 
@@ -580,7 +606,7 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
             </div>
 
             <div className="rounded-lg bg-zinc-950/60 p-2 border border-zinc-800/60">
-              <span className="text-zinc-400 text-[10px] block">Alpha (Excess)</span>
+              <span className="text-zinc-400 text-[10px] block">Beat Index By</span>
               <span
                 className={`font-mono font-bold text-sm ${
                   relative_strength.alpha_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'
@@ -596,7 +622,7 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
             <div className="pt-2 border-t border-zinc-800/60 mt-2 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-zinc-400 font-medium flex items-center gap-1">
-                  Kalman Filter Beta Drift
+                  Index Sensitivity (Kalman &beta;<sub>t</sub>)
                 </span>
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
@@ -625,7 +651,7 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
                   </span>
                 </div>
                 <div className="rounded-lg bg-zinc-950/60 p-2 border border-zinc-800/60">
-                  <span className="text-zinc-400 text-[10px] block">Decoupling (1 - R&sup2;)</span>
+                  <span className="text-zinc-400 text-[10px] block">Unexplained Variance (1 - R&sup2;)</span>
                   <span className="font-mono font-bold text-sm text-purple-300">
                     {relative_strength.decoupling_score !== undefined
                       ? `${relative_strength.decoupling_score.toFixed(1)}%`
@@ -633,7 +659,7 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
                   </span>
                   <span className="text-[9px] text-zinc-400 block truncate">
                     {relative_strength.decoupling_score && relative_strength.decoupling_score > 60
-                      ? 'Strong idiosyncratic alpha'
+                      ? 'Low index correlation'
                       : 'Index-driven returns'}
                   </span>
                 </div>
@@ -641,6 +667,66 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
             </div>
           )}
         </div>
+      </div>
+
+      {/* 4.5 WALK-FORWARD ZERO-LOOKAHEAD BACKTEST VS BENCHMARK */}
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 md:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-zinc-200 flex items-center gap-1.5">
+              <FlaskConical className="h-4 w-4 text-cyan-400" /> Walk-Forward Signal Backtest (2Y)
+            </div>
+            <p className="text-[11px] text-zinc-400 mt-0.5">
+              Zero-lookahead simulation with causal 5-bar pivots, ATR stops, and 1%-risk sizing vs holding {relative_strength.benchmark_name}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleRunBacktest}
+            disabled={isBacktesting}
+            className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs font-mono font-semibold text-zinc-100 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {isBacktesting ? 'Running Backtest...' : backtest ? 'Re-Run 2Y Backtest' : 'Run 2Y Backtest'}
+          </button>
+        </div>
+
+        {backtestError && (
+          <div className="text-xs text-rose-400 font-mono">{backtestError}</div>
+        )}
+
+        {backtest && (
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 pt-2 border-t border-zinc-800/80 text-xs font-mono">
+            <div className="rounded-lg bg-zinc-950/70 p-2.5 border border-zinc-800/60">
+              <span className="text-zinc-400 text-[10px] block">Strategy Return</span>
+              <span className={`font-bold text-sm ${backtest.strategy_total_return_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {backtest.strategy_total_return_pct >= 0 ? '+' : ''}{backtest.strategy_total_return_pct}%
+              </span>
+              <span className="text-[10px] text-zinc-500 block">CAGR: {backtest.strategy_cagr_pct}%</span>
+            </div>
+            <div className="rounded-lg bg-zinc-950/70 p-2.5 border border-zinc-800/60">
+              <span className="text-zinc-400 text-[10px] block">Index ({backtest.benchmark_ticker})</span>
+              <span className={`font-bold text-sm ${backtest.benchmark_total_return_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {backtest.benchmark_total_return_pct >= 0 ? '+' : ''}{backtest.benchmark_total_return_pct}%
+              </span>
+              <span className="text-[10px] text-zinc-500 block">Spread: {backtest.excess_return_pct >= 0 ? '+' : ''}{backtest.excess_return_pct}%</span>
+            </div>
+            <div className="rounded-lg bg-zinc-950/70 p-2.5 border border-zinc-800/60">
+              <span className="text-zinc-400 text-[10px] block">Max Drawdown</span>
+              <span className="font-bold text-sm text-rose-400">{backtest.max_drawdown_pct}%</span>
+              <span className="text-[10px] text-zinc-500 block">Index: {backtest.benchmark_max_drawdown_pct}%</span>
+            </div>
+            <div className="rounded-lg bg-zinc-950/70 p-2.5 border border-zinc-800/60">
+              <span className="text-zinc-400 text-[10px] block">Sharpe / PF</span>
+              <span className="font-bold text-sm text-zinc-100">{backtest.sharpe_ratio} / {backtest.profit_factor}</span>
+              <span className="text-[10px] text-zinc-500 block">{backtest.bars_tested} bars</span>
+            </div>
+            <div className="rounded-lg bg-zinc-950/70 p-2.5 border border-zinc-800/60">
+              <span className="text-zinc-400 text-[10px] block">Trades / Win Rate</span>
+              <span className="font-bold text-sm text-zinc-100">{backtest.total_trades} / {backtest.win_rate_pct}%</span>
+              <span className="text-[10px] text-zinc-500 block">{backtest.start_date}</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 5. MINDSET & CAPITAL PRESERVATION GUARDRAIL */}
