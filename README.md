@@ -6,7 +6,7 @@
 
 </div>
 
-> **StockPulse** is an institutional-grade real-time equity market terminal and quantitative analytics suite covering United States (US) and Indonesian (IDX / BEI) equities. Built with an Awwwards-inspired minimalist *Obsidian Vault* design system, serverless-ready architecture (*100% free tier*), TradingView-grade Lightweight Charts with a 1-click Technical Indicator Tray, an interactive Paper Trading Simulator with official BEI Fraksi Harga auto-snapping, Stan Weinstein 4-Stage Technical Desk analytics, and Almgren-Chriss market impact execution modeling.
+> **StockPulse** is a real-time equity market watcher and quantitative intelligence suite covering United States (US), Singapore (SGX), and Indonesian (IDX / BEI) equities. Built with an Awwwards-inspired minimalist *Obsidian Vault* design system, serverless-ready architecture (*100% free tier*), TradingView-grade Lightweight Charts with a 1-click Technical Indicator Tray, Stan Weinstein 4-Stage Technical Desk analytics with 2-Year Walk-Forward Backtesting, multi-currency Stock vs. FX attribution, and zero-API-key live feeds across Macro, News, Earnings Calendar, Quant Models, and Global Market Heatmaps.
 
 ---
 
@@ -16,8 +16,8 @@
 [![Styling](https://img.shields.io/badge/Design-Obsidian%20Vault%20Minimalist-07080A)](https://tailwindcss.com)
 [![TypeScript](https://img.shields.io/badge/Language-TypeScript%205-3178C6?logo=typescript)](https://www.typescriptlang.org)
 [![Charts](https://img.shields.io/badge/Charts-Lightweight--Charts%20v5-blue?logo=tradingview)](https://tradingview.github.io/lightweight-charts/)
-[![Vitest](https://img.shields.io/badge/Vitest-114%20Passed%20(100%25)-green?logo=vitest)](https://vitest.dev)
-[![Pytest](https://img.shields.io/badge/Pytest-83%20Passed%20(100%25)-green?logo=pytest)](https://pytest.org)
+[![Vitest](https://img.shields.io/badge/Vitest-100%20Passed%20(100%25)-green?logo=vitest)](https://vitest.dev)
+[![Pytest](https://img.shields.io/badge/Pytest-86%20Passed%20(100%25)-green?logo=pytest)](https://pytest.org)
 [![E2E Testing](https://img.shields.io/badge/Playwright-5%20Stages%20Passed-45ba4b?logo=playwright)](https://playwright.dev)
 [![Database](https://img.shields.io/badge/Database-Supabase-3ECF8E?logo=supabase)](https://supabase.com)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel%20Production-success?logo=vercel&logoColor=white)](https://stock-market-watcher-lemon.vercel.app)
@@ -36,31 +36,21 @@ Below are fresh screenshot captures from the live StockPulse production deployme
 
 ---
 
-### 2. 💼 Paper Trading Execution Desk & Multi-Asset Portfolio
-| Paper Trading Desk (`BBCA.JK`) | Multi-Asset Portfolio & Tax Tracker |
+### 2. 💼 Multi-Currency Portfolio Watcher & Global Markets Intelligence
+| Portfolio Watcher (`Stock vs. FX Split`) | Global Markets Intelligence Screen |
 | :---: | :---: |
-| ![Paper Trading Desk](./docs/screenshots/webapp_test_paper_trading.png) | ![Portfolio Tracker](./docs/screenshots/portfolio-live.png) |
-
----
-
-### 3. 🌍 Global Markets Intelligence Screen
-![Markets Screen](./docs/screenshots/markets-live.png)
+| ![Portfolio Tracker](./docs/screenshots/portfolio-live.png) | ![Markets Screen](./docs/screenshots/markets-live.png) |
 
 ---
 
 ## ⚡ Core Features
 
-### 💼 1. Paper Trading Simulator Desk
-Zero-risk execution suite designed to test real-market strategies with authentic exchange mechanics:
-- **Virtual Account Telemetry**: Starting capital of **Rp 100,000,000** (IDR), **$10,000** (USD), and **S$10,000** (SGD), tracking Portfolio Equity, Available Cash, Unrealized P&L, and Realized P&L.
-- **Market-Specific Broker Fees**: **0%** for US equities, **0.08%** for SGX (`.SI`), and **0.15% buy / 0.25% sell** for IDX (`.JK`), with 2-decimal precision for USD/SGD.
-- **Order Execution Ticket**: Supports **BUY (Long)** and **SELL (Short / Exit)** with **Market Orders** and **Limit Orders**.
-- **BEI Fraksi Harga Snapping**: Automatically snaps order prices to official Bursa Efek Indonesia tick sizes (Rp 1, 2, 5, 10, 25/tick) with 1-click `-1T` / `+1T` stepping buttons.
-- **Quick Lot Allocation**: 1-click presets for lot sizing (1, 5, 10, 25, 50, 100 Lots) and portfolio cash allocation (`25% Cash`, `50% Cash`).
-- **Risk Management Brackets**: Take Profit (TP) and Stop Loss (SL) controls with percentage quick presets (+5%, +10%, +15% / -3%, -5%, -7%).
-- **✨ Import Desk Targets**: 1-click button to automatically populate optimal Target 1 and Stop-Loss levels directly from the *Stan Weinstein Technical Desk*.
-- **Position Trimming & Short Collateral Accounting**: Automatically handles closing long positions, partial trimming, and exact short selling collateral release with broker fee deductions (0.15% buy, 0.25% sell).
-- **Client-Side Persistence**: Preserves portfolio balances, open positions, and complete trade history in browser `localStorage`.
+### 💼 1. Multi-Currency Portfolio Watcher (USD / SGD / IDR)
+Clean read-and-track portfolio analytics across US, SGX, IDX, and LSE UCITS holdings:
+- **Pure Stock vs. FX Attribution (Fees Isolated)**: Separates unrealized P&L strictly between local stock price movement, currency translation, and isolated transaction fees (`Unrealized P&L = Stock Move + FX Move - Fees`).
+- **Concentration Governance**: Automatic single-position alerts at **>8% cap** and **>12% trim**, plus portfolio Beta and annualized volatility metrics.
+- **Asset Allocation Breakdowns**: Interactive breakdown views by **Sector**, **Country**, and **Currency** (`USD` native default, or `SGD` / `IDR`).
+- **Cloud & Local Persistence**: Workspace-scoped cloud sync with automatic local storage fallback.
 
 ---
 
@@ -91,23 +81,25 @@ Algorithmic technical intelligence engine built on classical quantitative tradin
 - **Causal Swing Pivots & Market Structure**: Zero-lookahead `i + 5` confirmed swing highs/lows (`HH-HL` / `LH-LL`), dynamic support & resistance, 300-day peak drawdown, and 20/50/200-day Moving Average alignment.
 - **Volume Spread Analysis (VSA) & Momentum**: 20-day up/down volume ratio, volume surge multipliers, selling climaxes, stopping volume, absorption, RSI (14), MACD (12, 26, 9), ADX (14), Stochastic, and CMF (20).
 - **5-Pillar Evidence Scores & Volatility-Scaled Scenarios**: Uncalibrated multi-pillar evidence scores and 20-bar price targets scaled by realized 20-day volatility ($\sigma_{20\text{d}}\sqrt{20}$).
-- **ATR Trade Plan, 1%-Risk Sizing & Walk-Forward Backtest**: Produces verdicts (**Buy on Breakout** requiring volume surge $\ge 1.5\text{x}$ and positive relative strength, **Buy on Weakness**, **Take Profit**, **Hold**, **Avoid**, **No Signal**) with `1.5× ATR` stops, lot-rounded `1%`-risk sizing (8% cap), and a **2-Year Walk-Forward Backtester** (`/api/v1/stocks/{ticker}/backtest`).
+- **ATR Trade Levels & Walk-Forward Backtest**: Produces verdicts (**Buy on Breakout** requiring volume surge $\ge 1.5\text{x}$ and positive relative strength, **Buy on Weakness**, **Take Profit**, **Hold**, **Avoid**, **No Signal**) with `1.5× ATR` stop levels and a **2-Year Walk-Forward Backtester** (`/api/v1/stocks/{ticker}/backtest`).
 
 ---
 
 ### 🇮🇩 4. Indonesian Stock Exchange (IDX / BEI) Mechanics
-- **IDX Lot Calculator**: Realistic trade simulation based on the 1 lot = 100 shares standard, Buy/Sell toggles, quick-select chips (1, 5, 10, 50, 100 lots), broker fee estimation (0.15% buy, 0.25% sell), exchange levies, and final withholding tax.
-- **Symmetric Auto Rejection Limits (ARA & ARB)**: Calculates official upper (*Auto Rejection Atas*) and lower (*Auto Rejection Bawah*) percentage limits according to IDX price fraction rules.
+- **IDX Lot Calculator**: Clean 1 lot = 100 shares notional and broker fee estimator (0.15% buy, 0.25% sell) with quick-select lot chips.
+- **Auto Rejection Limits (`PRE_2027` & `POST_2027`)**: Official ARA (`+35% / +25% / +20%`) and ARB (`7%` symmetric pre-2027 rule profile, configurable for `2027-01-01`), minimum Rp 1 price floor, and accurate Mon–Thu (`09:00–12:00` Session 1) / Fri WIB trading hours.
 - **Standardized Ticker Format**: Seamless `.JK` suffix support across all IDX counters (e.g., `BBCA.JK`, `BBRI.JK`, `TLKM.JK`, `GOTO.JK`).
 - **Live WIB Ticking Clock**: Real-time Jakarta market clock updating every second without requiring page reloads.
 
 ---
 
-### 🔬 5. Quantitative Finance & Algorithmic Execution Suite
-- **Almgren-Chriss (2000) Optimal Execution Simulator**: Models non-linear market impact ($I \propto \sigma \sqrt{\text{Order} / \text{ADV}}$) and True Cost of Execution (TCO) inside the IDX Lot Calculator. Offers interactive urgency profiles (**Aggressive**, **Balanced**, **Passive TWAP**), participation rate analysis, and scheduled 4-slice execution schedules to minimize liquidity friction.
-- **Kalman Filter Dynamic Beta & Drift**: Replaces static CAPM regression with a 1D state-space Kalman filter estimating time-varying systematic beta ($\beta_t$), market decoupling indices ($1 - R^2$), and dynamic drift states (`BETA_EXPANDING`, `BETA_DEFENSIVE`, `STABLE`).
-- **Marchenko-Pastur Random Matrix Theory (RMT) Correlation Denoising**: Removes empirical sample noise from portfolio correlation matrices by filtering eigenvalues below the theoretical Marchenko-Pastur upper bound ($\lambda_+ = \sigma^2(1 + \sqrt{N/T})^2$). Shrinks pure noise factors into constant trace while isolating true macroeconomic signal drivers.
-- **Interactive Portfolio Correlation Heatmap**: Live correlation matrix on the Watchlist page featuring 1-click toggles between Denoised (RMT) and Raw Empirical views, spectral diagnostic counters, and comparative cell hover inspect.
+### 🔬 5. Quantitative Finance & Live Intelligence Feeds (`/macro`, `/news`, `/calendar`, `/models`, `/map`)
+- **Live Macro Telemetry (`/macro`)**: Real-time US Treasury Par Yield Curve (`home.treasury.gov` CSV + Yahoo fallback), `10Y − 2Y` yield spread, MAS SORA (`eservices.mas.gov.sg`), World Bank CPI inflation, and live FX rates.
+- **Live Market News (`/news`)**: Aggregated Yahoo Finance, CNBC Markets, and Google News Asia RSS feeds with region/topic filters.
+- **Live Earnings & Dividend Calendar (`/calendar`)**: Dynamic SGT quarter/session countdown paired with live `yfinance` upcoming earnings & ex-dividend events.
+- **10-Month SMA Quant Models (`/models`)**: Live 210-day SMA trend-following signals across core ETFs (`CSPX.L`, `VWRA.L`, `QQQ`, `ES3.SI`, `GC=F`) and dynamic portfolio concentration + stress scenarios.
+- **Interactive Global Heatmap (`/map`)**: Live batch-quote treemap covering US (16 names), IDX (8 `.JK` names), and SGX (6 `.SI` names) with `1D` vs. `From High` toggles.
+- **Date-Aligned Kalman Filter Beta & RMT Correlation Heatmap**: Computes time-varying systematic beta ($\beta_t$) against local benchmarks (`^GSPC`, `^STI`, `^JKSE`) and offers Weekly Friday-aligned correlation matrices with Marchenko-Pastur denoising.
 
 ---
 
@@ -130,13 +122,13 @@ Algorithmic technical intelligence engine built on classical quantitative tradin
 | **Frontend Framework** | **Next.js 16.3.8 (App Router)** | Fullstack React framework with ultra-fast Turbopack bundler |
 | **UI Library** | **React 19** & **Tailwind CSS v4** | Modern component styling with minimalist Obsidian Vault theme tokens |
 | **Chart Engines** | **TradingView Lightweight Charts v5.2** & **Recharts v3** | Canvas Candlestick, OHLC Bar, Area, Indicator Tray, and VaR return distribution |
-| **Trading Simulation** | **Custom Paper Trading Engine** & **BEI Fraksi Snapper** | Virtual equity portfolio with order execution, bracket TP/SL, and localStorage sync |
+| **Live Feeds** | **US Treasury, MAS SORA, World Bank, RSS, yfinance** | Zero-API-key live macro yields, CPI, news feeds, and upcoming earnings/dividends |
 | **Primitives & Icons** | **Radix UI**, **CMDK**, **Lucide React** | Accessible dialogs, popovers, keyboard-first command palette, and vector icons |
 | **State Management** | **TanStack Query v5** & **Zustand v5** | Server-state caching and centralized client store with `localStorage` persistence |
 | **Backend API** | **FastAPI (Python 3.12)** | Asynchronous Python REST API with Pydantic v2 validation and technical desk math |
 | **Data Provider** | **yfinance (Yahoo Finance)** + **cachetools** | Zero-cost market data provider with in-memory TTL caching |
 | **Database & Auth** | **Supabase (PostgreSQL)** | Persistent watchlist, price alerts, and auth-ready schema |
-| **Testing** | **Vitest** (90 tests), **Pytest** (57 tests), **Playwright** | 100% test pass rate across unit, service, and E2E browser automation (147+ tests total) |
+| **Testing** | **Vitest** (100 tests), **Pytest** (86 tests) | 100% test pass rate across unit and service suites (186 tests total) |
 | **Deployment** | [**Vercel Serverless**](https://stock-market-watcher-lemon.vercel.app) | Live production monorepo deployment with serverless routing |
 
 ---
@@ -209,41 +201,18 @@ This project follows rigorous *Test-Driven Development (TDD)* to guarantee stabi
 ### Frontend Unit & Component Tests (Vitest)
 ```bash
 cd frontend
-npm test
+npm test -- --run
 ```
-> **Latest Test Run**: **90 / 90 tests passed (100% PASS)** across 18 test suites:
-> - `PaperTradingDesk.test.tsx` (4 tests) - *Order ticket, desk target import, BUY/SELL side toggle*
-> - `PriceChart.test.tsx` (5 tests) - *Candlestick, OHLC Bar, VaR Risk, Indicator Tray, Theater Mode*
-> - `usePaperTradingStore.test.ts` (8 tests) - *Order accounting, fees, position trimming, short collateral*
-> - `indicators.test.ts` (4 tests) - *EMA 9/21, SMA 20, Bollinger Bands, and VWAP math*
-> - `formatters.test.ts` (12 tests) - *BEI Fraksi Harga tick sizes, stepping, lot values, currency*
-> - `StockCard.test.tsx` (9 tests)
-> - `AnalysisDeskTab.test.tsx` (3 tests)
-> - `IdxLotCalculator.test.tsx` (3 tests)
-> - `SpotlightTour.test.tsx` (5 tests)
-> - `TutorialModal.test.tsx` (5 tests)
-> - `DenoisedCorrelationHeatmap.test.tsx` (4 tests)
-> - `MarketStatusRibbon.test.tsx` (1 test)
-> - `SectorFilterBar.test.tsx` (3 tests)
-> - `FiftyTwoWeekRangeBar.test.tsx` (2 tests)
-> - `MultiHorizonReturns.test.tsx` (2 tests)
-> - `Sparkline.test.tsx` (4 tests)
-> - `api.test.ts` (9 tests)
-> - `useUIStore.test.ts` (7 tests)
+> **Latest Test Run**: **100 / 100 tests passed (100% PASS)** across 23 test files (`IdxLotCalculator.test.tsx`, `DenoisedCorrelationHeatmap.test.tsx`, `TutorialModal.test.tsx`, `SpotlightTour.test.tsx`, `MarketsPage.test.tsx`, `PortfolioPage.test.tsx`, `PriceChart.test.tsx`, `AnalysisDeskTab.test.tsx`, `StockCard.test.tsx`, `formatters.test.ts`, `api.test.ts`, `indicators.test.ts`, etc.).
 
 ### Backend Unit & Service Tests (Pytest)
 ```bash
 cd backend
-.\venv\Scripts\pytest -v
+.\venv\Scripts\python.exe -m pytest -q
 ```
-> **Latest Test Run**: **57 / 57 tests passed (100% PASS)**:
-> - `test_technical_desk.py` (12 tests) - *Stage analysis, VSA, CMF, momentum & scenarios*
-> - `test_api.py` (15 tests) - *Endpoints, error handling, batch & validation*
-> - `test_idx_rules.py` (9 tests) - *ARA/ARB, tick sizes & trading sessions*
-> - `test_yahoo_finance_service.py` (9 tests) - *Quotes, history & caching*
-> - `test_schemas.py` (4 tests) - *Pydantic data models*
-> - `test_coingecko_features.py` (3 tests) - *52-week distances & sparklines*
-> - `test_alerts.py` (3 tests) - *Price alert triggers*
+> **Latest Test Run**: **86 / 86 tests passed (100% PASS)** across 13 test suites (`test_technical_desk.py`, `test_portfolio.py`, `test_intelligence.py`, `test_idx_rules.py`, `test_api.py`, `test_yahoo_finance_service.py`, `test_streaming_and_persistence.py`, `test_schemas.py`, `test_securities.py`, `test_alerts.py`, `test_markets_screen.py`, `test_data_collector.py`, `test_coingecko_features.py`).
+>
+> 📚 Full External & Internal API Reference: [docs/API-Reference-StockPulse.md](./docs/API-Reference-StockPulse.md).
 
 ### End-to-End Browser Automation (Playwright)
 ```bash
@@ -274,26 +243,32 @@ stock-market-watcher/
 │   │   ├── app/
 │   │   │   ├── layout.tsx     # Root layout with dark mode & query client
 │   │   │   ├── page.tsx       # Main dashboard page
+│   │   │   ├── macro/         # Live Treasury yield curve, MAS SORA, World Bank CPI & FX
+│   │   │   ├── news/          # Live Yahoo / CNBC / Google News RSS feed
+│   │   │   ├── calendar/      # Dynamic SGT tracker + live yfinance earnings & ex-dividends
+│   │   │   ├── models/        # Live 10-Month SMA trend signals & stress tests
+│   │   │   ├── map/           # Live US / IDX / SGX batch treemap heatmap
+│   │   │   ├── portfolio/     # Multi-currency portfolio watcher & Stock vs. FX attribution
 │   │   │   ├── stocks/[ticker]# Dynamic stock detail & analytics page
 │   │   │   └── watchlist/     # Dedicated watchlist manager page
 │   │   ├── components/
-│   │   │   ├── features/      # PriceChart, PaperTradingDesk, AnalysisDeskTab, IdxLotCalculator, etc.
+│   │   │   ├── features/      # PriceChart, AnalysisDeskTab, IdxLotCalculator, etc.
 │   │   │   ├── layout/        # Navbar, MarketStatusRibbon, ThemeToggle
 │   │   │   └── ui/            # StockPulseLogo, Button, Dialog, Badge, Skeleton
 │   │   ├── hooks/             # TanStack Query custom hooks
 │   │   ├── lib/               # indicators, formatters, api client, utilities
-│   │   ├── stores/            # usePaperTradingStore, useUIStore
+│   │   ├── stores/            # useUIStore
 │   │   └── types/             # TypeScript interfaces (StockQuote, Returns, StageInfo, etc.)
 │   └── next.config.ts         # Turbopack configuration & API proxy rewrites
 └── backend/                   # FastAPI Python backend
     ├── pyproject.toml         # PEP 621 packaging standard (uv/hatchling)
     ├── app/
-    │   ├── api/v1/            # Endpoints: stocks, market, watchlist, alerts
+    │   ├── api/v1/            # Endpoints: stocks, market, portfolio, watchlist, alerts, auth
     │   ├── core/              # App config, exceptions, structured logging
     │   ├── models/            # Pydantic schemas (StockQuote, AnalysisDeskResponse, etc.)
-    │   ├── services/          # yfinance provider, technical desk calculations, caching
-    │   └── db/                # Supabase PostgreSQL migrations
-    └── tests/                 # Pytest test suite (57 tests)
+    │   ├── services/          # yfinance, intelligence, technical desk, portfolio engine, idx_rules
+    │   └── db/                # SQLite / Supabase persistence store
+    └── tests/                 # Pytest test suite (86 tests)
 ```
 
 ---

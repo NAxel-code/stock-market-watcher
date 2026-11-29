@@ -14,7 +14,6 @@ from app.api.v1 import (
     alerts,
     auth,
     market,
-    paper,
     portfolio,
     securities,
     stocks,
@@ -82,7 +81,6 @@ app.include_router(watchlist.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(securities.router, prefix="/api/v1")
 app.include_router(portfolio.router, prefix="/api/v1")
-app.include_router(paper.router, prefix="/api/v1")
 app.include_router(stream.router, prefix="/api/v1")
 
 

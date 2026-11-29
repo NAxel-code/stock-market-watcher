@@ -47,7 +47,6 @@ import {
   computeVWAP,
   type OHLCVPoint,
 } from '@/lib/indicators'
-import { usePaperTradingStore } from '@/stores/usePaperTradingStore'
 
 const PERIODS: { label: string; value: Period }[] = [
   { label: '1D', value: '1d' },
@@ -108,15 +107,7 @@ export function PriceChart({
   const chartInstanceRef = useRef<IChartApi | null>(null)
 
   const { data, isLoading, error } = useStockHistory(ticker, period)
-
-  // Read active position from paper trading store if not explicitly passed as prop
-  const storePosition = usePaperTradingStore((state) => state.getPositionForTicker(ticker))
-  const positionToRender = activeTradePosition ?? (storePosition ? {
-    entryPrice: storePosition.entryPrice,
-    takeProfit: storePosition.takeProfit,
-    stopLoss: storePosition.stopLoss,
-    side: storePosition.side,
-  } : undefined)
+  const positionToRender = activeTradePosition
 
   // Transform and sort data points strictly ascending in time
   const processedData = useMemo<OHLCVPoint[]>(() => {
@@ -927,12 +918,12 @@ export function PriceChart({
         </div>
       )}
 
-      {/* Active Paper Trading Bracket Notification Pill */}
+      {/* Active Technical Reference Levels Pill */}
       {positionToRender && chartType !== 'var' && (
         <div className="flex flex-wrap items-center gap-2 px-3 py-1 bg-[#141418] rounded border border-[#222226] text-[11px] font-mono text-[#a1a1aa]">
           <span className="flex items-center gap-1.5 text-[#f4f4f5] font-semibold">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            Simulated Position Active:
+            Active Reference Levels:
           </span>
           <span>
             Entry: <strong className="text-[#f4f4f5]">{formatCurrency(positionToRender.entryPrice, currency)}</strong>

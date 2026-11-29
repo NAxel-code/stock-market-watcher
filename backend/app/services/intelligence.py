@@ -1,0 +1,498 @@
+"""Live Market Intelligence Service for Macro, News, Calendar, and Models pages.
+
+Uses free, zero-API-key live sources:
+- US Treasury Daily Par Yield Curve CSV (home.treasury.gov) with yfinance (^IRX/^FVX/^TNX/^TYX) fallback
+- Monetary Authority of Singapore (MAS) SORA overnight API (eservices.mas.gov.sg)
+- World Bank CPI YoY API (api.worldbank.org)
+- Yahoo Finance, CNBC, and Google News RSS feeds for live financial headlines
+- yfinance corporate calendar (.calendar) for upcoming earnings and ex-dividend dates
+- yfinance 1-year monthly closes for 10-Month SMA trend signals and live portfolio stress tests
+"""
+
+from concurrent.futures import ThreadPoolExecutor
+import csv
+from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
+import io
+import logging
+from typing import Any
+import xml.etree.ElementTree as ET
+from zoneinfo import ZoneInfo
+
+from cachetools import TTLCache
+import httpx
+import yfinance as yf
+
+logger = logging.getLogger(__name__)
+
+_macro_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=4, ttl=600)
+_news_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=300)
+_calendar_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=4, ttl=1800)
+_models_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=4, ttl=600)
+
+_HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; StockPulse/1.0)"}
+
+
+def _fetch_us_treasury_curve() -> dict[str, Any]:
+    """Fetch official US Treasury par yield curve (latest vs ~1 month ago)."""
+    year = datetime.now(timezone.utc).year
+    url = (
+        f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+        f"daily-treasury-rates.csv/{year}/all?type=daily_treasury_yield_curve&page&_format=csv"
+    )
+    tenors = ["1 Mo", "3 Mo", "6 Mo", "1 Yr", "2 Yr", "5 Yr", "10 Yr", "30 Yr"]
+    tenor_labels = ["1M", "3M", "6M", "1Y", "2Y", "5Y", "10Y", "30Y"]
+
+    try:
+        with httpx.Client(timeout=8.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
+            resp = client.get(url)
+            if resp.status_code == 200 and "10 Yr" in resp.text:
+                rows = list(csv.DictReader(io.StringIO(resp.text)))
+                if rows:
+                    # Treasury CSV is sorted newest-first or oldest-first depending on endpoint; normalize by date
+                    rows_sorted = sorted(
+                        rows,
+                        key=lambda r: datetime.strptime(r["Date"], "%m/%d/%Y"),
+                        reverse=True,
+                    )
+                    latest = rows_sorted[0]
+                    month_ago = rows_sorted[min(21, len(rows_sorted) - 1)]
+                    curve = []
+                    for col, lbl in zip(tenors, tenor_labels):
+                        val_now = float(latest[col]) if latest.get(col) else None
+                        val_1m = float(month_ago[col]) if month_ago.get(col) else None
+                        chg_bps = round((val_now - val_1m) * 100, 1) if (val_now is not None and val_1m is not None) else None
+                        curve.append({
+                            "tenor": lbl,
+                            "yield_pct": val_now,
+                            "yield_1m_ago_pct": val_1m,
+                            "change_1m_bps": chg_bps,
+                        })
+                    y10 = next((c["yield_pct"] for c in curve if c["tenor"] == "10Y"), None)
+                    y2 = next((c["yield_pct"] for c in curve if c["tenor"] == "2Y"), None)
+                    spread = round(y10 - y2, 2) if (y10 is not None and y2 is not None) else None
+                    return {
+                        "source": "US Treasury Daily Par Yield Curve",
+                        "as_of_date": latest["Date"],
+                        "curve": curve,
+                        "spread_10y_2y": spread,
+                    }
+    except Exception as exc:
+        logger.debug("US Treasury CSV fetch failed, falling back to yfinance: %s", exc)
+
+    # Fallback via yfinance Treasury yield indices
+    yf_map = [("3M", "^IRX"), ("5Y", "^FVX"), ("10Y", "^TNX"), ("30Y", "^TYX")]
+    curve = []
+    for lbl, sym in yf_map:
+        try:
+            h = yf.Ticker(sym).history(period="2mo", interval="1d")
+            if not h.empty:
+                now_v = round(float(h["Close"].iloc[-1]), 2)
+                prev_v = round(float(h["Close"].iloc[0]), 2)
+                curve.append({
+                    "tenor": lbl,
+                    "yield_pct": now_v,
+                    "yield_1m_ago_pct": prev_v,
+                    "change_1m_bps": round((now_v - prev_v) * 100, 1),
+                })
+        except Exception:
+            continue
+
+    return {
+        "source": "Yahoo Finance Treasury Indices (Fallback)",
+        "as_of_date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "curve": curve,
+        "spread_10y_2y": None,
+    }
+
+
+def _fetch_mas_sora() -> dict[str, Any]:
+    """Fetch live Singapore Overnight Rate Average (SORA) from MAS open API."""
+    url = "https://eservices.mas.gov.sg/api/action/datastore/search.json?resource_id=9a0bf149-308c-4bd2-832d-76c8e6cb47ed&limit=5&sort=end_of_day%20desc"
+    try:
+        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+            resp = client.get(url)
+            if resp.status_code == 200:
+                records = resp.json().get("result", {}).get("records", [])
+                if records:
+                    rec = records[0]
+                    return {
+                        "sora_pct": round(float(rec["sora"]), 3) if rec.get("sora") else None,
+                        "as_of": rec.get("end_of_day"),
+                        "source": "MAS Open API",
+                    }
+    except Exception as exc:
+        logger.debug("MAS SORA fetch failed: %s", exc)
+    return {"sora_pct": None, "as_of": None, "source": "MAS Open API (Unavailable)"}
+
+
+def _fetch_world_bank_cpi() -> list[dict[str, Any]]:
+    """Fetch latest annual CPI inflation (%) from World Bank API for US, SG, ID, JP."""
+    url = "https://api.worldbank.org/v2/country/USA;SGP;IDN;JPN/indicator/FP.CPI.TOTL.ZG?format=json&mrv=2"
+    labels = {"USA": "US CPI (Annual)", "SGP": "Singapore CPI (Annual)", "IDN": "Indonesia CPI (Annual)", "JPN": "Japan CPI (Annual)"}
+    results: dict[str, dict[str, Any]] = {}
+    try:
+        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+            resp = client.get(url)
+            if resp.status_code == 200:
+                payload = resp.json()
+                rows = payload[1] if isinstance(payload, list) and len(payload) > 1 else []
+                for row in rows:
+                    iso = row.get("countryiso3code")
+                    val = row.get("value")
+                    yr = row.get("date")
+                    if iso in labels and val is not None and iso not in results:
+                        results[iso] = {
+                            "country": iso,
+                            "label": labels[iso],
+                            "cpi_pct": round(float(val), 2),
+                            "period": yr,
+                            "source": "World Bank",
+                        }
+    except Exception as exc:
+        logger.debug("World Bank CPI fetch failed: %s", exc)
+    return [results[k] for k in ("USA", "SGP", "IDN", "JPN") if k in results]
+
+
+def get_live_macro_data() -> dict[str, Any]:
+    """Consolidate live US Treasury Curve, MAS SORA, World Bank CPI, and FX rates."""
+    if "macro" in _macro_cache:
+        return _macro_cache["macro"]
+
+    from app.services import yahoo_finance as yf_service
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_treasury = pool.submit(_fetch_us_treasury_curve)
+        f_mas = pool.submit(_fetch_mas_sora)
+        f_cpi = pool.submit(_fetch_world_bank_cpi)
+        f_fx = pool.submit(yf_service.get_batch_quotes, ["USDSGD=X", "USDIDR=X", "USDJPY=X", "DX-Y.NYB"])
+
+        treasury = f_treasury.result()
+        mas = f_mas.result()
+        cpi = f_cpi.result()
+        fx_quotes = f_fx.result()
+
+    fx_cards = [
+        {
+            "ticker": q.ticker,
+            "price": q.current_price,
+            "change_percent": q.change_percent,
+        }
+        for q in fx_quotes
+    ]
+
+    data = {
+        "as_of": datetime.now(timezone.utc).isoformat(),
+        "treasury": treasury,
+        "mas": mas,
+        "inflation": cpi,
+        "fx": fx_cards,
+    }
+    _macro_cache["macro"] = data
+    return data
+
+
+def _parse_rss_feed(url: str, default_source: str, default_tag: str) -> list[dict[str, Any]]:
+    """Parse an RSS 2.0 XML feed into normalized headline items."""
+    items: list[dict[str, Any]] = []
+    try:
+        with httpx.Client(timeout=6.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
+            resp = client.get(url)
+            if resp.status_code != 200:
+                return items
+            root = ET.fromstring(resp.text)
+            for el in root.findall(".//item")[:15]:
+                title = (el.findtext("title") or "").strip()
+                link = (el.findtext("link") or "").strip()
+                pub_raw = (el.findtext("pubDate") or "").strip()
+                src_el = el.find("source")
+                source = (src_el.text.strip() if src_el is not None and src_el.text else default_source)
+
+                if not title or not link:
+                    continue
+
+                pub_iso = datetime.now(timezone.utc).isoformat()
+                pub_display = "LIVE"
+                if pub_raw:
+                    try:
+                        dt = parsedate_to_datetime(pub_raw)
+                        pub_iso = dt.astimezone(timezone.utc).isoformat()
+                        pub_display = dt.astimezone(ZoneInfo("Asia/Singapore")).strftime("%d %b · %H:%M SGT")
+                    except Exception:
+                        pass
+
+                t_upper = title.upper()
+                tags = [default_tag]
+                if any(k in t_upper for k in ("NVDA", "NVIDIA", "AAPL", "APPLE", "MSFT", "MICROSOFT", "AI", "TECH")):
+                    tags.append("TECH")
+                if any(k in t_upper for k in ("FED", "FOMC", "RATE", "INFLATION", "CPI", "TREASURY", "YIELD")):
+                    tags.append("MACRO")
+                if any(k in t_upper for k in ("INDONESIA", "IHSG", "IDX", "BI-RATE", "RUPIAH", "SINGAPORE", "SGX", "MAS")):
+                    tags.append("ASIA")
+
+                items.append({
+                    "title": title,
+                    "link": link,
+                    "source": source,
+                    "published_at": pub_iso,
+                    "published_display": pub_display,
+                    "tags": list(dict.fromkeys(tags)),
+                })
+    except Exception as exc:
+        logger.debug("RSS parse failed for %s: %s", url, exc)
+    return items
+
+
+def get_live_news_feed(lens: str = "ALL") -> dict[str, Any]:
+    """Fetch live financial news headlines from Yahoo Finance, CNBC, and Google News RSS."""
+    cache_key = lens.upper()
+    if cache_key in _news_cache:
+        return _news_cache[cache_key]
+
+    feeds = [
+        ("https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,AAPL,MSFT,AMZN,^GSPC,BBCA.JK,D05.SI&region=US&lang=en-US", "Yahoo Finance", "US"),
+        ("https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664", "CNBC", "MARKETS"),
+        ("https://news.google.com/rss/search?q=(IHSG+OR+IDX+OR+SGX+OR+Bank+Indonesia+OR+MAS+Singapore)+stock+market&hl=en-US&gl=US&ceid=US:en", "Google News", "ASIA"),
+    ]
+
+    all_items: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = [pool.submit(_parse_rss_feed, url, src, tag) for url, src, tag in feeds]
+        for f in futures:
+            all_items.extend(f.result())
+
+    # Deduplicate by title and sort newest first
+    seen_titles: set[str] = set()
+    unique_items: list[dict[str, Any]] = []
+    for item in sorted(all_items, key=lambda x: x["published_at"], reverse=True):
+        key = item["title"].lower()
+        if key in seen_titles:
+            continue
+        seen_titles.add(key)
+        unique_items.append(item)
+
+    if cache_key != "ALL":
+        filtered = [i for i in unique_items if cache_key in i["tags"] or cache_key in i["title"].upper()]
+    else:
+        filtered = unique_items
+
+    result = {
+        "as_of": datetime.now(timezone.utc).isoformat(),
+        "lens": cache_key,
+        "count": len(filtered[:30]),
+        "articles": filtered[:30],
+    }
+    _news_cache[cache_key] = result
+    return result
+
+
+def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
+    """Fetch live upcoming earnings and ex-dividend dates from yfinance."""
+    events: list[dict[str, Any]] = []
+    today = datetime.now(ZoneInfo("Asia/Singapore")).date()
+    market = "ID" if sym.endswith(".JK") else ("SG" if sym.endswith(".SI") else "US")
+    try:
+        cal = yf.Ticker(sym).calendar or {}
+        if not isinstance(cal, dict):
+            return events
+
+        # Earnings Dates
+        e_dates = cal.get("Earnings Date") or []
+        if not isinstance(e_dates, list):
+            e_dates = [e_dates]
+        for d in e_dates[:1]:
+            ev_date = d.date() if isinstance(d, datetime) else d
+            if isinstance(ev_date, date):
+                delta = (ev_date - today).days
+                if delta >= -7:
+                    eps_avg = cal.get("Earnings Average")
+                    eps_str = f" (Est. EPS {eps_avg:.2f})" if isinstance(eps_avg, (int, float)) else ""
+                    events.append({
+                        "date_iso": ev_date.isoformat(),
+                        "date_label": ev_date.strftime("%a %d %b").upper(),
+                        "days_away": delta,
+                        "market": market,
+                        "type": "EARNINGS",
+                        "ticker": sym,
+                        "event": f"{sym} Earnings Release{eps_str}",
+                        "status": "CONFIRMED" if len(e_dates) == 1 else "EST.",
+                    })
+
+        # Ex-Dividend Date
+        ex_d = cal.get("Ex-Dividend Date")
+        if isinstance(ex_d, datetime):
+            ex_d = ex_d.date()
+        if isinstance(ex_d, date):
+            delta = (ex_d - today).days
+            if delta >= -3:
+                events.append({
+                    "date_iso": ex_d.isoformat(),
+                    "date_label": ex_d.strftime("%a %d %b").upper(),
+                    "days_away": delta,
+                    "market": market,
+                    "type": "DIVIDEND",
+                    "ticker": sym,
+                    "event": f"{sym} Ex-Dividend Date",
+                    "status": "CONFIRMED",
+                })
+    except Exception as exc:
+        logger.debug("Calendar fetch failed for %s: %s", sym, exc)
+    return events
+
+
+def get_live_calendar_events() -> dict[str, Any]:
+    """Compute live Quarter Tracker and fetch upcoming corporate earnings & ex-dividend events."""
+    if "calendar" in _calendar_cache:
+        return _calendar_cache["calendar"]
+
+    now_sgt = datetime.now(ZoneInfo("Asia/Singapore"))
+    today = now_sgt.date()
+    q_num = ((today.month - 1) // 3) + 1
+    q_start_month = (q_num - 1) * 3 + 1
+    q_start = date(today.year, q_start_month, 1)
+    if q_num == 4:
+        q_end = date(today.year, 12, 31)
+    else:
+        q_end = date(today.year, q_start_month + 3, 1) - (date(today.year, 1, 2) - date(today.year, 1, 1))
+    total_days = (q_end - q_start).days + 1
+    day_of_q = (today - q_start).days + 1
+    days_left = (q_end - today).days
+
+    watched = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "D05.SI", "BBCA.JK", "BBRI.JK"]
+    events: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for res in pool.map(_fetch_ticker_calendar, watched):
+            events.extend(res)
+
+    events.sort(key=lambda e: e["date_iso"])
+
+    data = {
+        "as_of": now_sgt.strftime("%a %d %b %Y · %H:%M SGT").upper(),
+        "quarter_tracker": {
+            "quarter_label": f"Q{q_num} {today.year}",
+            "day_of_quarter": day_of_q,
+            "total_days": total_days,
+            "days_left": days_left,
+            "progress_pct": round((day_of_q / total_days) * 100),
+        },
+        "events": events,
+    }
+    _calendar_cache["calendar"] = data
+    return data
+
+
+def get_live_models_overview(base_currency: str = "USD") -> dict[str, Any]:
+    """Compute live 10-Month SMA trend signals and portfolio concentration/stress tests."""
+    cache_key = base_currency.upper()
+    if cache_key in _models_cache:
+        return _models_cache[cache_key]
+
+    from app.services import portfolio_engine
+
+    trend_universe = [
+        ("CSPX.L", "S&P 500 UCITS (CSPX.L)"),
+        ("VWRA.L", "All-World UCITS (VWRA.L)"),
+        ("QQQ", "Nasdaq 100 (QQQ)"),
+        ("ES3.SI", "STI ETF (ES3.SI)"),
+        ("GC=F", "Gold Futures (GC=F)"),
+    ]
+
+    def _compute_10m_signal(item: tuple[str, str]) -> dict[str, Any]:
+        sym, label = item
+        try:
+            hist = yf.Ticker(sym).history(period="1y", interval="1mo")
+            closes = hist["Close"].dropna()
+            if len(closes) >= 10:
+                latest_close = round(float(closes.iloc[-1]), 2)
+                sma_10m = round(float(closes.tail(10).mean()), 2)
+                diff_pct = round(((latest_close - sma_10m) / sma_10m) * 100, 2) if sma_10m > 0 else 0.0
+                return {
+                    "ticker": sym,
+                    "asset": label,
+                    "month_end": latest_close,
+                    "sma_10m": sma_10m,
+                    "distance_pct": diff_pct,
+                    "signal": "HOLD" if latest_close >= sma_10m else "CASH",
+                }
+        except Exception as exc:
+            logger.debug("10M trend signal failed for %s: %s", sym, exc)
+        return {
+            "ticker": sym,
+            "asset": label,
+            "month_end": None,
+            "sma_10m": None,
+            "distance_pct": None,
+            "signal": "UNAVAILABLE",
+        }
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        trend_signals = list(pool.map(_compute_10m_signal, trend_universe))
+
+    # Live portfolio concentration & first-order stress tests
+    analysis = portfolio_engine.analyze_portfolio(
+        holdings=portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO,
+        base_currency=cache_key,
+    )
+    sorted_holdings = sorted(analysis.holdings, key=lambda h: h.weight_percent, reverse=True)
+    top3 = sorted_holdings[:3]
+    top3_pct = round(sum(h.weight_percent for h in top3), 1)
+    largest = sorted_holdings[0] if sorted_holdings else None
+
+    usd_weight = analysis.allocation.by_currency.get("USD", 0.0)
+    us_tech_weight = sum(
+        h.weight_percent for h in analysis.holdings
+        if h.holding.exchange == "US" and (h.holding.sector or "") == "Technology"
+    )
+    sg_bank_weight = sum(
+        h.weight_percent for h in analysis.holdings
+        if h.holding.exchange == "SGX" and "Financial" in (h.holding.sector or "")
+    )
+    idx_weight = sum(
+        h.weight_percent for h in analysis.holdings
+        if h.holding.exchange == "IDX"
+    )
+
+    total_val = analysis.total_value_base
+    stress_tests = [
+        {
+            "scenario": "USD falls 5% vs base",
+            "hits": f"USD exposure ({usd_weight:.1f}%)",
+            "portfolio_pct": round(-0.05 * usd_weight, 2),
+            "impact_base": round(-0.05 * (usd_weight / 100.0) * total_val, 2),
+        },
+        {
+            "scenario": "US Tech falls 20%",
+            "hits": f"US Tech holdings ({us_tech_weight:.1f}%)",
+            "portfolio_pct": round(-0.20 * us_tech_weight, 2),
+            "impact_base": round(-0.20 * (us_tech_weight / 100.0) * total_val, 2),
+        },
+        {
+            "scenario": "SGX Banks fall 15%",
+            "hits": f"SGX Financials ({sg_bank_weight:.1f}%)",
+            "portfolio_pct": round(-0.15 * sg_bank_weight, 2),
+            "impact_base": round(-0.15 * (sg_bank_weight / 100.0) * total_val, 2),
+        },
+        {
+            "scenario": "IDX Equities fall 15%",
+            "hits": f"IDX exposure ({idx_weight:.1f}%)",
+            "portfolio_pct": round(-0.15 * idx_weight, 2),
+            "impact_base": round(-0.15 * (idx_weight / 100.0) * total_val, 2),
+        },
+    ]
+
+    result = {
+        "as_of": datetime.now(timezone.utc).isoformat(),
+        "base_currency": cache_key,
+        "total_value_base": analysis.total_value_base,
+        "trend_signals": trend_signals,
+        "concentration": {
+            "top3_pct": top3_pct,
+            "top3_tickers": [h.holding.ticker for h in top3],
+            "largest_ticker": largest.holding.ticker if largest else None,
+            "largest_pct": largest.weight_percent if largest else 0.0,
+            "by_currency": analysis.allocation.by_currency,
+        },
+        "stress_tests": stress_tests,
+    }
+    _models_cache[cache_key] = result
+    return result

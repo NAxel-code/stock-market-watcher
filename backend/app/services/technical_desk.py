@@ -521,10 +521,9 @@ def generate_trade_plan(
     stage: StageInfo,
     vsa: VsaMetrics | None = None,
     relative_strength: RelativeStrengthMetrics | None = None,
-    account_equity: float | None = None,
     ticker: str = "",
 ) -> TradePlan:
-    """Generate a volatility-adjusted, data-driven trade plan with 1%-risk position sizing."""
+    """Generate a volatility-adjusted, data-driven trade plan with ATR levels."""
     current_price = round(float(df["Close"].iloc[-1]), 2)
     structure = analyze_market_structure(df)
     vsa_metrics = vsa or analyze_vsa(df)
@@ -533,14 +532,6 @@ def generate_trade_plan(
     s = structure.nearest_support
     r = structure.nearest_resistance
 
-    # Default equity if caller didn't specify one
-    upper = ticker.upper()
-    if account_equity is None or account_equity <= 0:
-        equity = 100_000_000.0 if upper.endswith(".JK") else 10_000.0
-    else:
-        equity = float(account_equity)
-
-    # Reasonable 20-day volatility envelope for realistic target bounds
     max_20d_upside = current_price * min(0.30, max(0.05, 1.5 * vol_20d * math.sqrt(20)))
 
     if stage.stage_number == 0:
@@ -554,11 +545,6 @@ def generate_trade_plan(
             target_2=None,
             risk_reward_ratio="N/A",
             atr_14=round(atr, 2),
-            recommended_shares=None,
-            recommended_lots=None,
-            position_size_pct=None,
-            risk_per_trade_pct=1.0,
-            account_equity_assumed=equity,
             rationale=(
                 f"No actionable signal: trend structure is {structure.trend_structure} with price ({current_price}) "
                 f"between support {s} and resistance {r}. Wait for a clear Stage 2 breakout or base confirmation."
@@ -576,21 +562,15 @@ def generate_trade_plan(
             target_2=None,
             risk_reward_ratio="N/A",
             atr_14=round(atr, 2),
-            recommended_shares=None,
-            recommended_lots=None,
-            position_size_pct=None,
-            risk_per_trade_pct=1.0,
-            account_equity_assumed=equity,
             rationale=(
                 f"Capital preservation priority: Stage 4 Markdown with {structure.trend_structure} market structure "
                 f"and price ({current_price}) below MA50 ({structure.ma50})"
                 + (f" and MA200 ({structure.ma200})." if structure.ma200 is not None else ".")
-                + f" Avoid new longs until a base forms above support {s}."
+                + f" Wait for base formation above support {s}."
             ),
         )
 
     if stage.stage_number == 3:
-        # Trailing stop must sit strictly below current_price
         raw_sl = min(structure.ma50 * 0.98, current_price - 1.5 * atr)
         if raw_sl >= current_price or raw_sl <= 0:
             raw_sl = max(0.01, current_price - 1.5 * atr)
@@ -609,19 +589,13 @@ def generate_trade_plan(
             target_2=None,
             risk_reward_ratio="N/A",
             atr_14=round(atr, 2),
-            recommended_shares=None,
-            recommended_lots=None,
-            position_size_pct=None,
-            risk_per_trade_pct=1.0,
-            account_equity_assumed=equity,
             rationale=(
-                f"Stage 3 Distribution warning ({structure.trend_structure} structure): protect gains with a "
-                f"trailing ATR stop at {stop_loss} (below current price {current_price}) and trim into strength."
+                f"Stage 3 Distribution warning ({structure.trend_structure} structure): trailing ATR reference "
+                f"at {stop_loss} (below current price {current_price})."
             ),
         )
 
     if stage.stage_number == 1:
-        # Stage 1 base: only actionable if CMF shows accumulation; otherwise HOLD/WAIT
         cmf_val = calculate_cmf(df, 20)
         if cmf_val < 0.05:
             return TradePlan(
@@ -634,14 +608,9 @@ def generate_trade_plan(
                 target_2=None,
                 risk_reward_ratio="N/A",
                 atr_14=round(atr, 2),
-                recommended_shares=None,
-                recommended_lots=None,
-                position_size_pct=None,
-                risk_per_trade_pct=1.0,
-                account_equity_assumed=equity,
                 rationale=(
-                    f"Stage 1 Base ({structure.trend_structure}): building range between support {s} and resistance {r}, "
-                    f"but CMF ({cmf_val:+.2f}) does not yet confirm accumulation. Wait for breakout above {r}."
+                    f"Stage 1 Base ({structure.trend_structure}): range between support {s} and resistance {r}, "
+                    f"with CMF ({cmf_val:+.2f}) not yet confirming accumulation. Watch resistance {r}."
                 ),
             )
 
@@ -655,7 +624,6 @@ def generate_trade_plan(
         risk = buy_max - stop_loss
         reward = t1 - buy_max
         rr_str = f"1:{round(reward / max(0.01, risk), 1)}" if risk > 0 and reward > 0 else "N/A"
-        shares, lots, pos_pct = _compute_position_size(buy_max, stop_loss, equity, ticker)
 
         return TradePlan(
             verdict="BUY ON WEAKNESS",
@@ -667,25 +635,18 @@ def generate_trade_plan(
             target_2=t2,
             risk_reward_ratio=rr_str,
             atr_14=round(atr, 2),
-            recommended_shares=shares,
-            recommended_lots=lots,
-            position_size_pct=pos_pct,
-            risk_per_trade_pct=1.0,
-            account_equity_assumed=equity,
             rationale=(
-                f"Stage 1 Base with positive CMF ({cmf_val:+.2f}): support at {s}, resistance at {r}. "
-                f"ATR-based stop at {stop_loss} (1.5x ATR={atr:.2f}) sizes position at {pos_pct:.1f}% of equity for 1% risk."
+                f"Stage 1 Base with positive CMF ({cmf_val:+.2f}): support at {s}, resistance at {r}, "
+                f"and ATR-based invalidation level at {stop_loss} (1.5x ATR={atr:.2f})."
             ),
         )
 
-    # Stage 2 (Advancing / Markup or Uptrend Pullback)
     rs_ok = relative_strength is None or relative_strength.alpha_pct > 0.0
     vol_surge_ok = vsa_metrics.volume_surge_ratio >= 1.5
     near_breakout = current_price >= r * 0.98
 
     if near_breakout:
         if rs_ok and vol_surge_ok:
-            verdict = "BUY ON BREAKOUT"
             buy_min = round(r, 2)
             buy_max = round(min(r * 1.02, r + 0.5 * atr), 2)
             stop_loss = round(max(0.01, buy_min - 1.5 * atr), 2)
@@ -694,10 +655,9 @@ def generate_trade_plan(
             risk = buy_max - stop_loss
             reward = t1 - buy_max
             rr_str = f"1:{round(reward / max(0.01, risk), 1)}" if risk > 0 and reward > 0 else "N/A"
-            shares, lots, pos_pct = _compute_position_size(buy_max, stop_loss, equity, ticker)
 
             return TradePlan(
-                verdict=verdict,
+                verdict="BUY ON BREAKOUT",
                 current_price=current_price,
                 buy_area_min=buy_min,
                 buy_area_max=buy_max,
@@ -706,18 +666,12 @@ def generate_trade_plan(
                 target_2=t2,
                 risk_reward_ratio=rr_str,
                 atr_14=round(atr, 2),
-                recommended_shares=shares,
-                recommended_lots=lots,
-                position_size_pct=pos_pct,
-                risk_per_trade_pct=1.0,
-                account_equity_assumed=equity,
                 rationale=(
                     f"Confirmed Stage 2 Breakout ({structure.trend_structure}): volume surge {vsa_metrics.volume_surge_ratio:.2f}x "
-                    f"(>=1.5x) and positive benchmark relative return. ATR stop at {stop_loss} ({pos_pct:.1f}% size for 1% risk)."
+                    f"(>=1.5x) and positive benchmark relative return. ATR invalidation at {stop_loss}."
                 ),
             )
         else:
-            # Near resistance without Weinstein volume + RS confirmation -> HOLD
             missing = []
             if not vol_surge_ok:
                 missing.append(f"volume surge {vsa_metrics.volume_surge_ratio:.2f}x < 1.5x")
@@ -734,19 +688,12 @@ def generate_trade_plan(
                 target_2=None,
                 risk_reward_ratio="N/A",
                 atr_14=round(atr, 2),
-                recommended_shares=None,
-                recommended_lots=None,
-                position_size_pct=None,
-                risk_per_trade_pct=1.0,
-                account_equity_assumed=equity,
                 rationale=(
                     f"Stage 2 near resistance {r}, but breakout confirmation is incomplete ({', '.join(missing)}). "
-                    f"Hold existing positions with ATR trailing stop at {stop_loss}; wait for volume + RS confirmation."
+                    f"ATR trailing reference at {stop_loss}; watch for volume + RS confirmation."
                 ),
             )
 
-    # Stage 2 pullback / entry on weakness toward support or MA50
-    verdict = "BUY ON WEAKNESS"
     buy_min = round(s, 2)
     buy_max = round((s + current_price) / 2.0, 2)
     if buy_max < buy_min:
@@ -757,10 +704,9 @@ def generate_trade_plan(
     risk = buy_max - stop_loss
     reward = t1 - buy_max
     rr_str = f"1:{round(reward / max(0.01, risk), 1)}" if risk > 0 and reward > 0 else "N/A"
-    shares, lots, pos_pct = _compute_position_size(buy_max, stop_loss, equity, ticker)
 
     return TradePlan(
-        verdict=verdict,
+        verdict="BUY ON WEAKNESS",
         current_price=current_price,
         buy_area_min=buy_min,
         buy_area_max=buy_max,
@@ -769,15 +715,9 @@ def generate_trade_plan(
         target_2=t2,
         risk_reward_ratio=rr_str,
         atr_14=round(atr, 2),
-        recommended_shares=shares,
-        recommended_lots=lots,
-        position_size_pct=pos_pct,
-        risk_per_trade_pct=1.0,
-        account_equity_assumed=equity,
         rationale=(
-            f"{stage.stage_name} ({structure.trend_structure}): accumulate on pullback into {buy_min}-{buy_max} "
-            f"above support {s}. Volatility-adjusted stop at {stop_loss} (1.5x ATR={atr:.2f}) yields "
-            f"{pos_pct:.1f}% position size for 1% account risk."
+            f"{stage.stage_name} ({structure.trend_structure}): pullback zone {buy_min}-{buy_max} "
+            f"above support {s} with ATR invalidation level at {stop_loss} (1.5x ATR={atr:.2f})."
         ),
     )
 
@@ -1009,10 +949,9 @@ def generate_technical_desk_report(
     currency: str | None = None,
     benchmark_name: str | None = None,
     benchmark_ticker: str | None = None,
-    account_equity: float | None = None,
 ) -> AnalysisDeskResponse:
     """Generate complete institutional Stock Desk report."""
-    cache_key = f"{ticker.upper()}:{account_equity or 'default'}"
+    cache_key = ticker.upper()
     if cache_key in _desk_cache:
         return _desk_cache[cache_key]
 
@@ -1079,7 +1018,6 @@ def generate_technical_desk_report(
         stage,
         vsa=vsa,
         relative_strength=relative_strength,
-        account_equity=account_equity,
         ticker=ticker,
     )
 
@@ -1450,7 +1388,6 @@ def run_technical_desk_backtest(
             stage,
             vsa=vsa,
             relative_strength=rs_metrics,
-            account_equity=equity_i,
             ticker=ticker,
         )
 

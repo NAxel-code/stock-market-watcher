@@ -14,8 +14,7 @@ const { mockAnalysis } = vi.hoisted(() => ({
     unrealized_pnl_percent: 22.94,
     total_stock_move_pnl_base: 16200.0,
     total_fx_move_pnl_base: 3300.0,
-    total_annual_dividend_gross_base: 2850.0,
-    total_annual_dividend_net_base: 2250.0,
+    total_fees_base: 42.0,
     holdings: [
       {
         holding: {
@@ -43,10 +42,6 @@ const { mockAnalysis } = vi.hoisted(() => ({
         fx_return_pct: 0.82,
         stock_alpha_contribution_base: 4005.0,
         fx_contribution_base: 160.0,
-        est_annual_dividend_gross: 45.0,
-        est_annual_dividend_net: 31.5,
-        us_withholding_tax_applied: true,
-        is_us_situs: true,
         is_above_8pct_cap: true,
         is_above_12pct_trim: true,
       },
@@ -62,10 +57,6 @@ const { mockAnalysis } = vi.hoisted(() => ({
       max_drawdown: -9.4,
       sharpe_ratio: 1.65,
       position_cap_warnings: ['NVDA weight 18.7% exceeds 8% concentration cap'],
-      us_estate_tax_exposure_usd: 14500.0,
-      us_estate_tax_limit_usd: 60000.0,
-      us_estate_tax_alert: false,
-      us_estate_tax_message: 'OK: US situs assets ($14,500) are within the $60,000 threshold ($45,500 buffer remaining).',
     },
     benchmark_comparison: {},
   },
@@ -120,11 +111,11 @@ describe('PortfolioPage', () => {
     render(<PortfolioPage />)
 
     await waitFor(() => {
-      expect(screen.getByText(/Institutional Multi-Asset Portfolio/i)).toBeInTheDocument()
+      expect(screen.getByText(/Multi-Currency Stock Watcher/i)).toBeInTheDocument()
       expect(screen.getAllByText('NVDA').length).toBeGreaterThanOrEqual(1)
       expect(screen.getAllByText(/Stock vs\. FX Split/i).length).toBeGreaterThanOrEqual(1)
-      expect(screen.getByText(/US Situs Estate-Tax Tracker/i)).toBeInTheDocument()
-      expect(screen.getAllByText('30% WHT').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getByText(/Position Caps & Risk Metrics/i)).toBeInTheDocument()
+      expect(screen.getByText(/NVDA weight 18.7% exceeds 8% concentration cap/i)).toBeInTheDocument()
     })
   })
 })

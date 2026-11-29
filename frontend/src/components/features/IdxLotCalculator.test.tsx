@@ -9,6 +9,7 @@ describe('IdxLotCalculator component', () => {
     render(<IdxLotCalculator currentPrice={6000} ticker="BBCA.JK" />)
     expect(screen.getByText(/IDX Lot Calculator/)).toBeInTheDocument()
     expect(screen.getByText(/\(100 shares\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Fraksi: Rp 25/i)).toBeInTheDocument()
   })
 
   it('updates total calculation when clicking quick lot buttons', () => {
@@ -18,28 +19,10 @@ describe('IdxLotCalculator component', () => {
     expect(screen.getByText(/\(1,000 shares\)/)).toBeInTheDocument()
   })
 
-  it('toggles estimated price impact simulator and handles missing volume', () => {
-    render(<IdxLotCalculator currentPrice={6000} ticker="BBCA.JK" volume={50_000_000} />)
-
-    const toggleBtn = screen.getByRole('button', { name: /Estimated Price Impact/i })
-    expect(toggleBtn).toBeInTheDocument()
-
-    fireEvent.click(toggleBtn)
-
-    expect(screen.getAllByText(/Estimated Price Impact/i).length).toBeGreaterThanOrEqual(2)
-    expect(screen.getByText(/Optimal Liquidity/i)).toBeInTheDocument()
-    expect(screen.getByText(/Execution Urgency:/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Balanced \(Optimal\)/i })).toBeInTheDocument()
-
-    const aggressiveBtn = screen.getByRole('button', { name: /Aggressive \(Swift\)/i })
-    fireEvent.click(aggressiveBtn)
-    expect(aggressiveBtn).toHaveClass('bg-blue-600')
-  })
-
-  it('shows Volume Unavailable instead of fabricating ADV when volume is missing', () => {
+  it('switches between Buy (0.15%) and Sell (0.25%) fees', () => {
     render(<IdxLotCalculator currentPrice={6000} ticker="BBCA.JK" />)
-    const toggleBtn = screen.getByRole('button', { name: /Estimated Price Impact/i })
-    fireEvent.click(toggleBtn)
-    expect(screen.getByText(/Volume Unavailable/i)).toBeInTheDocument()
+    const sellBtn = screen.getByRole('button', { name: /Sell \(0\.25%\)/i })
+    fireEvent.click(sellBtn)
+    expect(screen.getByText(/Estimated IDX Broker Fee \(0\.25%\)/i)).toBeInTheDocument()
   })
 })

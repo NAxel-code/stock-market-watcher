@@ -22,7 +22,6 @@ def isolated_store(tmp_path, monkeypatch):
     monkeypatch.setattr("app.api.v1.alerts.store", test_store)
     monkeypatch.setattr("app.api.v1.watchlist.store", test_store)
     monkeypatch.setattr("app.api.v1.portfolio.store", test_store)
-    monkeypatch.setattr("app.api.v1.paper.store", test_store)
     monkeypatch.setattr("app.services.alert_worker.store", test_store)
     return test_store
 
@@ -144,33 +143,6 @@ def test_persistent_watchlist_portfolio_and_paper_sync(client: TestClient, isola
     )
     assert upsert_res.status_code == 200
     assert upsert_res.json()["id"] == "custom-1"
-
-    # Paper trading state persistence
-    paper_save = client.put(
-        "/api/v1/paper/state",
-        json={
-            "cash_balance_usd": 85000.0,
-            "initial_capital_usd": 100000.0,
-            "positions": [
-                {
-                    "id": "pos-1",
-                    "ticker": "NVDA",
-                    "side": "LONG",
-                    "shares": 100,
-                    "entry_price": 150.0,
-                    "current_price": 155.0,
-                    "currency": "USD",
-                    "opened_at": "2026-11-26T00:00:00Z",
-                }
-            ],
-            "trades": [],
-        },
-        headers=headers,
-    )
-    assert paper_save.status_code == 200
-    paper_get = client.get("/api/v1/paper/state", headers=headers)
-    assert paper_get.json()["cash_balance_usd"] == 85000.0
-    assert len(paper_get.json()["positions"]) == 1
 
 
 def test_background_alert_worker_evaluates_without_browser(isolated_store) -> None:

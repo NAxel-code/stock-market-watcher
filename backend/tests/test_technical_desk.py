@@ -160,20 +160,16 @@ def test_stage_analysis_stage_4_downtrend():
 
 
 def test_stage_analysis_stage_2_uptrend():
-    # Sustained strong uptrend -> Stage 2 (Markup) with ATR stop and 1% position sizing
+    # Sustained strong uptrend -> Stage 2 (Markup) with ATR stop
     df_up = _generate_synthetic_ohlcv(n_bars=250, trend="up", base_price=3000.0)
     stage = classify_weinstein_stage(df_up)
     assert stage.stage_number == 2
     assert stage.bias == "BULLISH"
 
-    plan = generate_trade_plan(df_up, stage, ticker="AAPL", account_equity=10_000.0)
+    plan = generate_trade_plan(df_up, stage, ticker="AAPL")
     assert plan.verdict in ("BUY ON BREAKOUT", "BUY ON WEAKNESS", "HOLD")
     assert plan.stop_loss is not None
     assert plan.stop_loss < plan.current_price
-    if plan.verdict in ("BUY ON BREAKOUT", "BUY ON WEAKNESS"):
-        assert plan.recommended_shares is not None
-        assert plan.position_size_pct is not None
-        assert plan.position_size_pct <= 8.0
 
 
 def test_unclear_stage_returns_no_signal_and_uptrend_pullback():

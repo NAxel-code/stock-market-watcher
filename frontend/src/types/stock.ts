@@ -138,11 +138,6 @@ export interface TradePlan {
   target_2?: number | null
   risk_reward_ratio: string
   atr_14?: number | null
-  recommended_shares?: number | null
-  recommended_lots?: number | null
-  position_size_pct?: number | null
-  risk_per_trade_pct?: number
-  account_equity_assumed?: number | null
   rationale: string
 }
 
@@ -353,12 +348,6 @@ export interface HoldingPerformance {
   fx_return_pct: number
   stock_alpha_contribution_base: number
   fx_contribution_base: number
-  est_annual_dividend_gross: number
-  est_annual_dividend_net: number
-  dividend_tax_rate_pct?: number
-  us_withholding_tax_applied: boolean
-  id_withholding_tax_applied?: boolean
-  is_us_situs: boolean
   is_above_8pct_cap: boolean
   is_above_12pct_trim: boolean
 }
@@ -375,10 +364,6 @@ export interface PortfolioRiskMetrics {
   max_drawdown: number
   sharpe_ratio: number
   position_cap_warnings: string[]
-  us_estate_tax_exposure_usd: number
-  us_estate_tax_limit_usd: number
-  us_estate_tax_alert: boolean
-  us_estate_tax_message: string
 }
 
 export interface PortfolioAnalysisResponse {
@@ -391,12 +376,6 @@ export interface PortfolioAnalysisResponse {
   unrealized_pnl_percent: number
   total_stock_move_pnl_base: number
   total_fx_move_pnl_base: number
-  total_annual_dividend_gross_base: number
-  total_annual_dividend_net_base: number
-  total_actual_dividends_net_base?: number
-  total_cashflows_net_base?: number
-  twrr_pct?: number | null
-  modified_dietz_pct?: number | null
   holdings: HoldingPerformance[]
   allocation: PortfolioAllocationBreakdown
   risk: PortfolioRiskMetrics
@@ -422,37 +401,98 @@ export interface WatchlistStateResponse {
   items: Array<{ ticker: string; added_at: string }>
 }
 
-export interface CloudPaperPosition {
-  id: string
-  ticker: string
-  side: 'LONG' | 'SHORT'
-  shares: number
-  entry_price: number
-  current_price: number
-  currency: string
-  take_profit?: number | null
-  stop_loss?: number | null
-  opened_at: string
+export interface MacroIntelligenceResponse {
+  as_of: string
+  treasury: {
+    source: string
+    as_of_date: string
+    curve: Array<{
+      tenor: string
+      yield_pct: number | null
+      yield_1m_ago_pct: number | null
+      change_1m_bps: number | null
+    }>
+    spread_10y_2y: number | null
+  }
+  mas: {
+    sora_pct: number | null
+    as_of: string | null
+    source: string
+  }
+  inflation: Array<{
+    country: string
+    label: string
+    cpi_pct: number
+    period: string
+    source: string
+  }>
+  fx: Array<{
+    ticker: string
+    price: number
+    change_percent: number
+  }>
 }
 
-export interface CloudPaperTrade {
-  id: string
-  ticker: string
-  side: string
-  shares: number
-  price: number
-  currency: string
-  fee: number
-  realized_pnl?: number | null
-  executed_at: string
+export interface NewsFeedResponse {
+  as_of: string
+  lens: string
+  count: number
+  articles: Array<{
+    title: string
+    link: string
+    source: string
+    published_at: string
+    published_display: string
+    tags: string[]
+  }>
 }
 
-export interface CloudPaperState {
-  cash_balance_usd: number
-  initial_capital_usd: number
-  positions: CloudPaperPosition[]
-  trades: CloudPaperTrade[]
-  updated_at?: string | null
+export interface CalendarEventsResponse {
+  as_of: string
+  quarter_tracker: {
+    quarter_label: string
+    day_of_quarter: number
+    total_days: number
+    days_left: number
+    progress_pct: number
+  }
+  events: Array<{
+    date_iso: string
+    date_label: string
+    days_away: number
+    market: 'US' | 'SG' | 'ID' | string
+    type: string
+    ticker: string
+    event: string
+    status: string
+  }>
+}
+
+export interface ModelsOverviewResponse {
+  as_of: string
+  base_currency: string
+  total_value_base: number
+  trend_signals: Array<{
+    ticker: string
+    asset: string
+    month_end: number | null
+    sma_10m: number | null
+    distance_pct: number | null
+    signal: 'HOLD' | 'CASH' | 'UNAVAILABLE'
+  }>
+  concentration: {
+    top3_pct: number
+    top3_tickers: string[]
+    largest_ticker: string | null
+    largest_pct: number
+    by_currency: Record<string, number>
+  }
+  stress_tests: Array<{
+    scenario: string
+    hits: string
+    portfolio_pct: number
+    impact_base: number
+  }>
 }
 
 export interface TriggeredAlertEvent {

@@ -3,8 +3,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   Briefcase,
-  ShieldAlert,
-  ShieldCheck,
   AlertTriangle,
   PieChart,
   Plus,
@@ -217,7 +215,7 @@ export default function PortfolioPage() {
                   {language === 'id' ? 'Portofolio' : 'Portfolio'}
                 </h1>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-[#a1a1aa] border border-[#222226] font-semibold uppercase">
-                  {language === 'id' ? 'Portofolio Multi-Aset Institusional' : 'Institutional Multi-Asset Portfolio'}
+                  {language === 'id' ? 'Pemantau Portofolio Multi-Mata Uang' : 'Multi-Currency Stock Watcher'}
                 </span>
                 {isCloudSynced && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-emerald-400 border border-[#222226] font-semibold uppercase">
@@ -233,9 +231,6 @@ export default function PortfolioPage() {
                 </span>
                 <span className="pb-0.5 text-[#71717a] hover:text-[#f4f4f5] cursor-pointer">
                   {language === 'id' ? 'Model grup' : 'Group model'}
-                </span>
-                <span className="pb-0.5 text-[#71717a] hover:text-[#f4f4f5] cursor-pointer">
-                  {language === 'id' ? 'Lab simulasi' : 'Paper lab'}
                 </span>
               </div>
             </div>
@@ -284,7 +279,7 @@ export default function PortfolioPage() {
         {isLoading && (
           <div className="flex flex-col items-center justify-center min-h-[300px] text-[#71717a] font-mono gap-3">
             <RefreshCw className="h-6 w-6 animate-spin text-[#a1a1aa]" />
-            <p className="text-xs">Computing performance attribution and tax liabilities...</p>
+            <p className="text-xs">Computing multi-currency valuation and Stock vs. FX split...</p>
           </div>
         )}
 
@@ -513,62 +508,52 @@ export default function PortfolioPage() {
               </div>
             </section>
 
-            {/* 2. US ESTATE-TAX TRACKER & INSTITUTIONAL RISK RULES */}
+            {/* 2. STOCK VS FX SPLIT & CONCENTRATION CAPS */}
             <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {/* US Estate Tax Tracker ($60k limit) */}
+              {/* Stock vs FX & Fee Isolation Summary */}
               <div className="p-4 rounded-md bg-[#0f0f12] border border-[#222226] flex flex-col justify-between col-span-1 lg:col-span-2">
                 <div>
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      {analysis.risk.us_estate_tax_alert ? (
-                        <ShieldAlert className="h-5 w-5 text-amber-400" />
-                      ) : (
-                        <ShieldCheck className="h-5 w-5 text-emerald-400" />
-                      )}
-                      <h3 className="font-mono font-bold text-xs uppercase tracking-wider text-[#f4f4f5]">
-                        {language === 'id'
-                          ? 'Pajak Waris Saham AS (US Estate Tax · $60,000 Limit)'
-                          : 'US Situs Estate-Tax Tracker (Non-Resident Alien $60k Limit)'}
-                      </h3>
-                    </div>
-                    <span
-                      className={cn(
-                        'text-[10px] font-mono px-2 py-0.5 rounded border font-semibold',
-                        analysis.risk.us_estate_tax_alert
-                          ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                          : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                      )}
-                    >
-                      {analysis.risk.us_estate_tax_alert ? 'OVER $60K EXEMPTION' : 'WITHIN $60K SAFE ZONE'}
+                    <h3 className="font-mono font-bold text-xs uppercase tracking-wider text-[#f4f4f5]">
+                      {language === 'id'
+                        ? 'Pemisahan Kontribusi Saham vs. Valas'
+                        : 'Stock vs. FX Contribution Breakdown'}
+                    </h3>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded border font-semibold bg-emerald-500/10 text-emerald-400 border-emerald-500/30">
+                      {baseCurrency} VALUATION
                     </span>
                   </div>
-
                   <p className="text-xs font-mono text-[#71717a] mt-2">
-                    {analysis.risk.us_estate_tax_message}
+                    {language === 'id'
+                      ? 'Selisih P&L dipisahkan antara pergerakan harga saham lokal dan pergerakan kurs mata uang; biaya broker dicatat terpisah.'
+                      : 'Unrealized P&L is split between local price performance and currency translation; transaction fees are isolated from FX impact.'}
                   </p>
                 </div>
 
-                {/* Progress bar toward $60k limit */}
-                <div className="mt-4 pt-3 border-t border-[#222226] space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#71717a]">US Situs Equities Exposure:</span>
-                    <span className="font-bold text-[#f4f4f5]">
-                      US$ {analysis.risk.us_estate_tax_exposure_usd.toLocaleString()} / US$ 60,000
-                    </span>
+                <div className="mt-4 pt-3 border-t border-[#222226] grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+                  <div>
+                    <span className="text-[#71717a] text-[10px]">Cost Basis</span>
+                    <p className="font-bold text-[#f4f4f5]">{formatCurrency(analysis.total_cost_base, baseCurrency)}</p>
                   </div>
-                  <div className="h-2 w-full bg-[#1c1c21] rounded-full overflow-hidden">
-                    <div
-                      className={cn(
-                        'h-full transition-all duration-500',
-                        analysis.risk.us_estate_tax_alert ? 'bg-amber-400' : 'bg-[#f4f4f5]'
-                      )}
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          (analysis.risk.us_estate_tax_exposure_usd / analysis.risk.us_estate_tax_limit_usd) * 100
-                        )}%`,
-                      }}
-                    />
+                  <div>
+                    <span className="text-[#71717a] text-[10px]">Local Stock Move</span>
+                    <p className={cn('font-bold', analysis.total_stock_move_pnl_base >= 0 ? 'text-emerald-400' : 'text-red-400')}>
+                      {analysis.total_stock_move_pnl_base >= 0 ? '+' : ''}
+                      {formatCurrency(analysis.total_stock_move_pnl_base, baseCurrency)}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[#71717a] text-[10px]">Pure FX Move</span>
+                    <p className={cn('font-bold', analysis.total_fx_move_pnl_base >= 0 ? 'text-emerald-400' : 'text-red-400')}>
+                      {analysis.total_fx_move_pnl_base >= 0 ? '+' : ''}
+                      {formatCurrency(analysis.total_fx_move_pnl_base, baseCurrency)}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[#71717a] text-[10px]">Isolated Fees</span>
+                    <p className="font-bold text-[#a1a1aa]">
+                      {formatCurrency(analysis.total_fees_base || 0, baseCurrency)}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -723,7 +708,6 @@ export default function PortfolioPage() {
                       <th className="py-3 px-3 text-right">FX Move</th>
                       <th className="py-3 px-4 text-right">Total P&L</th>
                       <th className="py-3 px-3 text-center">Weight</th>
-                      <th className="py-3 px-3 text-center">Tax Notes</th>
                       <th className="py-3 px-3 text-center">Action</th>
                     </tr>
                   </thead>
@@ -810,33 +794,6 @@ export default function PortfolioPage() {
                           </td>
 
                           <td className="py-3 px-3 text-center">
-                            {p.us_withholding_tax_applied ? (
-                              <span
-                                className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30"
-                                title="30% US Withholding Tax on Dividends"
-                              >
-                                30% WHT
-                              </span>
-                            ) : p.id_withholding_tax_applied ? (
-                              <span
-                                className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30"
-                                title="Indonesian Dividend Withholding Tax"
-                              >
-                                {p.dividend_tax_rate_pct ?? 20}% ID WHT
-                              </span>
-                            ) : p.holding.country === 'IE' ? (
-                              <span
-                                className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
-                                title="Irish UCITS: 0% US Estate Tax, 15% Internal WHT"
-                              >
-                                UCITS 0% ET
-                              </span>
-                            ) : (
-                              <span className="text-[9px] text-[#71717a]">0% WHT</span>
-                            )}
-                          </td>
-
-                          <td className="py-3 px-3 text-center">
                             <button
                               type="button"
                               onClick={() => handleDeletePosition(p.holding.id)}
@@ -869,11 +826,6 @@ export default function PortfolioPage() {
                             <span className="text-[9px] px-1.5 py-0.2 rounded bg-[#18181b] text-[#71717a] border border-[#27272a]">
                               {p.holding.exchange}
                             </span>
-                            {p.us_withholding_tax_applied && (
-                              <span className="text-[9px] px-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                                30% WHT
-                              </span>
-                            )}
                           </div>
                           <p className="text-xs text-[#71717a] font-mono mt-0.5">{p.holding.company_name}</p>
                         </div>
