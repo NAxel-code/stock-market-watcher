@@ -1,154 +1,152 @@
 'use client'
 
 import React from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { RefreshCw, AlertTriangle } from 'lucide-react'
 import { useUIStore } from '@/stores/useUIStore'
+import { fetchModelsOverview } from '@/lib/api'
+import { formatCurrency } from '@/lib/formatters'
+import { cn } from '@/lib/utils'
 
 export default function ModelsPage() {
-  const { language } = useUIStore()
-  const isId = language === 'id'
+  const { displayCurrency } = useUIStore()
+  const baseCurrency = displayCurrency === 'NATIVE' ? 'USD' : displayCurrency
+
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+    queryKey: ['models-overview', baseCurrency],
+    queryFn: () => fetchModelsOverview(baseCurrency),
+    staleTime: 300_000,
+  })
 
   return (
     <div className="space-y-4 font-mono text-[#f4f4f5] pb-16">
-      {/* Top Header */}
-      <div className="border-b border-[#222226] pb-3">
-        <div className="text-[10px] uppercase font-mono tracking-widest text-[#71717a]">
-          {isId
-            ? 'MODEL / TEMPLAT, SINYAL TREN & RISIKO PORTOFOLIO'
-            : 'MODELS / TEMPLATES, TREND SIGNALS AND RISK ON YOUR SAMPLE PORTFOLIO'}
-        </div>
-        <h1 className="text-xl font-bold tracking-tight text-[#f4f4f5] mt-1">
-          {isId ? 'Model dan risiko' : 'Models and risk'}
-        </h1>
-      </div>
-
-      {/* Templates Table */}
-      <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-3">
-        <div className="flex items-center justify-between pb-2 border-b border-[#222226]">
-          <div>
-            <div className="text-[10px] uppercase text-[#71717a]">
-              {isId ? 'MULAI PORTOFOLIO DARI TEMPLAT' : 'START A PORTFOLIO FROM A TEMPLATE'}
-            </div>
-            <h2 className="text-sm font-bold text-[#f4f4f5]">{isId ? 'Templat' : 'Templates'}</h2>
+      <div className="border-b border-[#222226] pb-3 flex items-end justify-between gap-3">
+        <div>
+          <div className="text-[10px] uppercase font-mono tracking-widest text-[#71717a]">
+            MODELS / LIVE 10-MONTH TREND SIGNALS &amp; PORTFOLIO STRESS TESTS ({baseCurrency})
           </div>
-          <span className="text-[10px] text-[#71717a]">BACKTESTS · PHASE 3.4</span>
+          <h1 className="text-xl font-bold tracking-tight text-[#f4f4f5] mt-1">
+            Models and risk
+          </h1>
         </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs font-mono">
-            <thead>
-              <tr className="border-b border-[#222226] text-[10px] uppercase text-[#71717a]">
-                <th className="py-2 font-normal">TEMPLATE</th>
-                <th className="py-2 font-normal">MIX</th>
-                <th className="py-2 font-normal">REBALANCE</th>
-                <th className="py-2 text-right font-normal">ACTION</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#222226]/70">
-              {[
-                { name: 'Group five-sleeve', mix: 'CORE 50 · CONVICTION 20 · TREND 15 · LAB 5 · DRY POWDER 10', rebal: 'QUARTERLY' },
-                { name: 'VWRA core', mix: 'VWRA 100 (ALL-WORLD UCITS, USD)', rebal: 'NONE' },
-                { name: 'CSPX core', mix: 'CSPX 100 (S&P 500 UCITS, USD)', rebal: 'NONE' },
-                { name: '60/40 SGD', mix: 'VWRA 60 · SG BONDS (A35) 40', rebal: 'ANNUAL' },
-                { name: 'Singapore core', mix: 'ES3 100 (STI ETF, SGD)', rebal: 'NONE' },
-                { name: 'Trend sleeve', mix: 'CSPX · VWRA · ES3 · GOLD, EACH ON 10-MONTH RULE', rebal: 'MONTH-END' },
-              ].map((t) => (
-                <tr key={t.name} className="hover:bg-[#141418] transition-colors">
-                  <td className="py-2.5 font-bold text-[#f4f4f5]">{t.name}</td>
-                  <td className="py-2.5 text-[#a1a1aa] text-[11px]">{t.mix}</td>
-                  <td className="py-2.5 text-[#a1a1aa] font-semibold text-[10px]">{t.rebal}</td>
-                  <td className="py-2.5 text-right font-bold text-[#f4f4f5] cursor-pointer hover:underline">
-                    USE →
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          className="px-2.5 py-1 rounded border border-[#222226] bg-[#0f0f12] text-xs text-[#a1a1aa] hover:text-[#f4f4f5] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
+          <span>Refresh</span>
+        </button>
       </div>
 
-      {/* 2-Column: Trend Signals & Exposure Concentration */}
+      {isError && (
+        <div className="p-4 rounded border border-red-900/40 bg-[#0f0f12] text-xs text-red-400 flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>Failed to compute live trend signals and stress tests.</span>
+        </div>
+      )}
+
+      {/* 2-Column: Live 10M Trend Signals & Live Exposure Concentration */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Left: Trend Sleeve Rule */}
         <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-3">
           <div className="pb-2 border-b border-[#222226]">
-            <div className="text-[10px] uppercase text-[#71717a]">TREND SLEEVE RULE / PRICE VS 10-MONTH AVERAGE</div>
+            <div className="text-[10px] uppercase text-[#71717a]">TREND SLEEVE RULE / LIVE CLOSE VS 10-MONTH SMA</div>
             <h2 className="text-sm font-bold text-[#f4f4f5]">Trend signals</h2>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono">
-              <thead>
-                <tr className="border-b border-[#222226] text-[10px] uppercase text-[#71717a]">
-                  <th className="py-2 font-normal">ASSET</th>
-                  <th className="py-2 text-right font-normal">MONTH-END</th>
-                  <th className="py-2 text-right font-normal">10M AVG</th>
-                  <th className="py-2 text-right font-normal">SIGNAL</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#222226]/70">
-                {['S&P 500 (CSPX)', 'All-World (VWRA)', 'Nasdaq 100 (CNDX)', 'STI (ES3)', 'Gold'].map((asset) => (
-                  <tr key={asset} className="hover:bg-[#141418]">
-                    <td className="py-2 font-medium text-[#f4f4f5]">{asset}</td>
-                    <td className="py-2 text-right text-[#71717a]">—</td>
-                    <td className="py-2 text-right text-[#71717a]">—</td>
-                    <td className="py-2 text-right text-[#71717a]">—</td>
+          {isLoading ? (
+            <div className="py-10 text-center text-xs text-[#71717a]">Computing 10-month SMAs...</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono">
+                <thead>
+                  <tr className="border-b border-[#222226] text-[10px] uppercase text-[#71717a]">
+                    <th className="py-2 font-normal">ASSET</th>
+                    <th className="py-2 text-right font-normal">MONTH-END</th>
+                    <th className="py-2 text-right font-normal">10M SMA</th>
+                    <th className="py-2 text-right font-normal">DIST</th>
+                    <th className="py-2 text-right font-normal">SIGNAL</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#222226]/70">
+                  {(data?.trend_signals ?? []).map((row) => (
+                    <tr key={row.ticker} className="hover:bg-[#141418]">
+                      <td className="py-2 font-medium text-[#f4f4f5]">{row.asset}</td>
+                      <td className="py-2 text-right tabular-nums">{row.month_end !== null ? row.month_end.toFixed(2) : '—'}</td>
+                      <td className="py-2 text-right text-[#a1a1aa] tabular-nums">{row.sma_10m !== null ? row.sma_10m.toFixed(2) : '—'}</td>
+                      <td className={cn('py-2 text-right tabular-nums', (row.distance_pct ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400')}>
+                        {row.distance_pct !== null ? `${row.distance_pct >= 0 ? '+' : ''}${row.distance_pct}%` : '—'}
+                      </td>
+                      <td className="py-2 text-right font-bold">
+                        <span className={cn(
+                          'px-1.5 py-0.5 rounded text-[10px]',
+                          row.signal === 'HOLD' ? 'bg-emerald-500/15 text-emerald-400' : row.signal === 'CASH' ? 'bg-amber-500/15 text-amber-400' : 'bg-[#18181b] text-[#71717a]'
+                        )}>
+                          {row.signal}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           <div className="pt-2 border-t border-[#222226] text-[10px] text-[#71717a] font-sans">
-            Above the average = hold. Below at month-end = move that slice to cash. Needs 10 months of monthly closes (Phase 3.3).
+            Above 10-month SMA = HOLD. Below 10-month SMA at month-end = CASH. Computed from live Yahoo Finance monthly closes.
           </div>
         </div>
 
-        {/* Right: Exposure & Concentration */}
+        {/* Live Exposure Concentration */}
         <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-3">
           <div className="pb-2 border-b border-[#222226]">
-            <div className="text-[10px] uppercase text-[#71717a]">EXPOSURE</div>
+            <div className="text-[10px] uppercase text-[#71717a]">LIVE SAMPLE PORTFOLIO EXPOSURE</div>
             <h2 className="text-sm font-bold text-[#f4f4f5]">Concentration</h2>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="p-3 rounded bg-[#141418] border border-[#222226]">
-              <div className="text-[10px] text-[#71717a] uppercase font-bold">TOP 3</div>
-              <div className="text-2xl font-bold text-[#f4f4f5] mt-1">51.6%</div>
-              <div className="text-[10px] text-[#a1a1aa] mt-1">VWRA · D05 · NVDA</div>
-            </div>
-
-            <div className="p-3 rounded bg-[#141418] border border-[#222226]">
-              <div className="text-[10px] text-[#71717a] uppercase font-bold">LARGEST STOCK</div>
-              <div className="text-2xl font-bold text-amber-400 mt-1">12.6%</div>
-              <div className="text-[10px] text-amber-400 mt-1">NVDA · TRIM AT 12%</div>
-            </div>
-
-            <div className="p-3 rounded bg-[#141418] border border-[#222226]">
-              <div className="text-[10px] text-[#71717a] uppercase font-bold">US-SITUS</div>
-              <div className="text-2xl font-bold text-[#f4f4f5] mt-1">S$57.4k</div>
-              <div className="text-[10px] text-[#a1a1aa] mt-1">CAP US$60K · NEEDS FX</div>
-            </div>
-
-            <div className="p-3 rounded bg-[#141418] border border-[#222226] flex flex-col justify-between">
-              <div className="text-[10px] text-[#71717a] uppercase font-bold">CURRENCY</div>
-              <div className="w-full h-2 rounded bg-[#27272a] overflow-hidden flex my-1.5">
-                <div className="bg-[#f4f4f5] h-full" style={{ width: '70%' }} />
-                <div className="bg-[#71717a] h-full" style={{ width: '20%' }} />
-                <div className="bg-amber-400 h-full" style={{ width: '10%' }} />
+              <div className="text-[10px] text-[#71717a] uppercase font-bold">TOP 3 WEIGHT</div>
+              <div className="text-2xl font-bold text-emerald-400 mt-1 tabular-nums">
+                {data ? `${data.concentration.top3_pct.toFixed(1)}%` : '—'}
               </div>
-              <div className="text-[10px] font-bold text-[#a1a1aa]">
-                USD 70% · SGD 20% · GOLD 10%
+              <div className="text-[10px] text-[#a1a1aa] mt-1 truncate">
+                {data ? data.concentration.top3_tickers.join(' · ') : 'Loading...'}
+              </div>
+            </div>
+
+            <div className="p-3 rounded bg-[#141418] border border-[#222226]">
+              <div className="text-[10px] text-[#71717a] uppercase font-bold">LARGEST POSITION</div>
+              <div className="text-2xl font-bold text-amber-400 mt-1 tabular-nums">
+                {data ? `${data.concentration.largest_pct.toFixed(1)}%` : '—'}
+              </div>
+              <div className="text-[10px] text-[#a1a1aa] mt-1">
+                {data?.concentration.largest_ticker || '—'} · 12% TRIM RULE
+              </div>
+            </div>
+
+            <div className="p-3 rounded bg-[#141418] border border-[#222226] col-span-2">
+              <div className="text-[10px] text-[#71717a] uppercase font-bold">LIVE CURRENCY EXPOSURE</div>
+              <div className="text-xs font-bold text-[#f4f4f5] mt-2 flex flex-wrap gap-3">
+                {data
+                  ? Object.entries(data.concentration.by_currency).map(([curr, pct]) => (
+                      <span key={curr}>{curr} {pct.toFixed(1)}%</span>
+                    ))
+                  : 'Loading...'}
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Stress Tests */}
+      {/* Live First-Order Stress Tests */}
       <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-3">
         <div className="pb-2 border-b border-[#222226]">
-          <div className="text-[10px] uppercase text-[#71717a]">FIRST-ORDER: WEIGHT × SHOCK, NO CORRELATIONS</div>
-          <h2 className="text-sm font-bold text-[#f4f4f5]">Stress tests ON S$124,800 SAMPLE</h2>
+          <div className="text-[10px] uppercase text-[#71717a]">FIRST-ORDER: LIVE WEIGHT × SHOCK</div>
+          <h2 className="text-sm font-bold text-[#f4f4f5]">
+            Stress tests {data ? `ON ${formatCurrency(data.total_value_base, baseCurrency)} PORTFOLIO` : ''}
+          </h2>
         </div>
 
         <div className="overflow-x-auto">
@@ -156,31 +154,24 @@ export default function ModelsPage() {
             <thead>
               <tr className="border-b border-[#222226] text-[10px] uppercase text-[#71717a]">
                 <th className="py-2 font-normal">SCENARIO</th>
-                <th className="py-2 font-normal">HITS</th>
-                <th className="py-2 text-right font-normal">PORTFOLIO</th>
-                <th className="py-2 text-right font-normal">S$</th>
+                <th className="py-2 font-normal">EXPOSURE HIT</th>
+                <th className="py-2 text-right font-normal">PORTFOLIO %</th>
+                <th className="py-2 text-right font-normal">IMPACT ({baseCurrency})</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#222226]/70">
-              {[
-                { scenario: 'USD/SGD falls 5%', hits: 'All USD assets (70%)', port: '−3.50%', val: '−S$4,368' },
-                { scenario: 'Nasdaq falls 20%', hits: 'US single stocks (46%), beta 1', port: '−9.20%', val: '−S$11,482' },
-                { scenario: 'SG banks fall 15%', hits: 'D05.SI (15%)', port: '−2.25%', val: '−S$2,808' },
-                { scenario: 'Gold falls 10%', hits: 'Gold (10%)', port: '−1.00%', val: '−S$1,248' },
-              ].map((st) => (
+              {(data?.stress_tests ?? []).map((st) => (
                 <tr key={st.scenario} className="hover:bg-[#141418]">
                   <td className="py-2.5 font-bold text-[#f4f4f5]">{st.scenario}</td>
                   <td className="py-2.5 text-[#a1a1aa]">{st.hits}</td>
-                  <td className="py-2.5 text-right font-bold text-red-400">{st.port}</td>
-                  <td className="py-2.5 text-right font-bold text-red-400">{st.val}</td>
+                  <td className="py-2.5 text-right font-bold text-red-400 tabular-nums">{st.portfolio_pct.toFixed(2)}%</td>
+                  <td className="py-2.5 text-right font-bold text-red-400 tabular-nums">
+                    {formatCurrency(st.impact_base, baseCurrency)}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
-
-        <div className="pt-2 border-t border-[#222226] text-[10px] text-[#71717a]">
-          Weights from the sample portfolio. Templates follow the group strategy doc (five sleeves). Not investment advice.
         </div>
       </div>
     </div>

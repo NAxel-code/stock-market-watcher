@@ -693,7 +693,7 @@ def _fetch_local_benchmark_history(ticker: str, period: str = "1y") -> tuple[str
     return candidates[0][0], candidates[0][1], None
 
 
-def get_technical_desk(ticker: str, account_equity: float | None = None) -> AnalysisDeskResponse:
+def get_technical_desk(ticker: str) -> AnalysisDeskResponse:
     """Get institutional technical desk analysis report for ticker."""
     cache_key = ticker.upper()
     try:
@@ -713,7 +713,6 @@ def get_technical_desk(ticker: str, account_equity: float | None = None) -> Anal
             currency=quote.currency,
             benchmark_name=bench_name,
             benchmark_ticker=bench_symbol,
-            account_equity=account_equity,
         )
     except StockNotFoundError:
         raise

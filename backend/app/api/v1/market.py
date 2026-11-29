@@ -6,7 +6,7 @@ from app.models.schemas import (
     MarketSummaryResponse,
     MarketsOverviewResponse,
 )
-from app.services import data_collector, markets_screen, yahoo_finance as yf_service
+from app.services import data_collector, intelligence, markets_screen, yahoo_finance as yf_service
 
 router = APIRouter(prefix="/market", tags=["market"])
 
@@ -60,4 +60,38 @@ def get_data_health(response: Response):
 def trigger_data_collection():
     """Manual or scheduled cron trigger for market data collection and cache warming."""
     return data_collector.run_collection_cycle()
+
+
+@router.get("/macro")
+def get_macro_intelligence(response: Response):
+    """Live US Treasury Yield Curve, MAS SORA, World Bank CPI, and FX rates."""
+    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    return intelligence.get_live_macro_data()
+
+
+@router.get("/news")
+def get_news_feed(
+    response: Response,
+    lens: str = Query(default="ALL", description="Filter lens: ALL, US, ASIA, TECH, MACRO, MARKETS"),
+):
+    """Live financial headlines & source links aggregated from Yahoo Finance, CNBC, and Google News RSS."""
+    response.headers["Cache-Control"] = "public, max-age=180, s-maxage=180"
+    return intelligence.get_live_news_feed(lens=lens)
+
+
+@router.get("/calendar")
+def get_calendar_events(response: Response):
+    """Live Quarter Tracker and upcoming corporate earnings & ex-dividend dates."""
+    response.headers["Cache-Control"] = "public, max-age=600, s-maxage=600"
+    return intelligence.get_live_calendar_events()
+
+
+@router.get("/models")
+def get_models_overview(
+    response: Response,
+    base_currency: str = Query(default="USD", description="Base reporting currency (USD, SGD, IDR)"),
+):
+    """Live 10-Month SMA trend signals, portfolio concentration, and first-order stress tests."""
+    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    return intelligence.get_live_models_overview(base_currency=base_currency)
 

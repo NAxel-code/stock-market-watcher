@@ -1,0 +1,97 @@
+"""Tests for the live Market Intelligence service and endpoints (Macro, News, Calendar, Models)."""
+
+from datetime import date
+from unittest.mock import patch
+
+import pandas as pd
+
+from app.services import intelligence
+
+
+def test_market_macro_endpoint(client) -> None:
+    intelligence._macro_cache.clear()
+    mock_treasury = {
+        "source": "US Treasury Daily Par Yield Curve",
+        "as_of_date": "11/27/2026",
+        "curve": [
+            {"tenor": "2Y", "yield_pct": 4.69, "yield_1m_ago_pct": 4.55, "change_1m_bps": 14.0},
+            {"tenor": "10Y", "yield_pct": 4.92, "yield_1m_ago_pct": 4.80, "change_1m_bps": 12.0},
+        ],
+        "spread_10y_2y": 0.23,
+    }
+    mock_mas = {"sora_pct": 3.05, "as_of": "2026-11-27", "source": "MAS Open API"}
+    mock_cpi = [{"country": "USA", "label": "US CPI (Annual)", "cpi_pct": 2.9, "period": "2025", "source": "World Bank"}]
+
+    with (
+        patch("app.services.intelligence._fetch_us_treasury_curve", return_value=mock_treasury),
+        patch("app.services.intelligence._fetch_mas_sora", return_value=mock_mas),
+        patch("app.services.intelligence._fetch_world_bank_cpi", return_value=mock_cpi),
+        patch("app.services.yahoo_finance.get_batch_quotes", return_value=[]),
+    ):
+        resp = client.get("/api/v1/market/macro")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["treasury"]["spread_10y_2y"] == 0.23
+        assert body["mas"]["sora_pct"] == 3.05
+        assert body["inflation"][0]["country"] == "USA"
+
+
+def test_market_news_endpoint(client) -> None:
+    intelligence._news_cache.clear()
+    sample = [
+        {
+            "title": "NVDA reports strong AI data center demand",
+            "link": "https://example.com/nvda",
+            "source": "CNBC",
+            "published_at": "2026-11-29T10:00:00+00:00",
+            "published_display": "29 Nov · 18:00 SGT",
+            "tags": ["US", "TECH"],
+        }
+    ]
+    with patch("app.services.intelligence._parse_rss_feed", return_value=sample):
+        resp = client.get("/api/v1/market/news?lens=TECH")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["count"] >= 1
+        assert body["articles"][0]["source"] == "CNBC"
+
+
+def test_market_calendar_endpoint(client) -> None:
+    intelligence._calendar_cache.clear()
+    sample_events = [
+        {
+            "date_iso": date(2026, 12, 2).isoformat(),
+            "date_label": "WED 02 DEC",
+            "days_away": 3,
+            "market": "US",
+            "type": "DIVIDEND",
+            "ticker": "NVDA",
+            "event": "NVDA Ex-Dividend Date",
+            "status": "CONFIRMED",
+        }
+    ]
+    with patch("app.services.intelligence._fetch_ticker_calendar", return_value=sample_events):
+        resp = client.get("/api/v1/market/calendar")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "quarter_tracker" in body
+        assert len(body["events"]) >= 1
+
+
+def test_market_models_endpoint(client) -> None:
+    intelligence._models_cache.clear()
+    dates = pd.date_range("2026-01-31", periods=12, freq="ME")
+    mock_hist = pd.DataFrame({"Close": [100 + i for i in range(12)]}, index=dates)
+
+    class _MockTicker:
+        def history(self, *args, **kwargs):
+            return mock_hist
+
+    with patch("app.services.intelligence.yf.Ticker", return_value=_MockTicker()):
+        resp = client.get("/api/v1/market/models?base_currency=USD")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["base_currency"] == "USD"
+        assert len(body["trend_signals"]) == 5
+        assert body["trend_signals"][0]["signal"] == "HOLD"
+        assert len(body["stress_tests"]) == 4

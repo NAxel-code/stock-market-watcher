@@ -171,11 +171,6 @@ class TradePlan(BaseModel):
     target_2: float | None = None
     risk_reward_ratio: str = Field(..., examples=["1:2.5", "N/A"])
     atr_14: float | None = None
-    recommended_shares: int | None = None
-    recommended_lots: int | None = None
-    position_size_pct: float | None = None
-    risk_per_trade_pct: float = 1.0
-    account_equity_assumed: float | None = None
     rationale: str
 
 
@@ -374,12 +369,6 @@ class HoldingPerformance(BaseModel):
     fx_return_pct: float
     stock_alpha_contribution_base: float
     fx_contribution_base: float
-    est_annual_dividend_gross: float
-    est_annual_dividend_net: float
-    dividend_tax_rate_pct: float = 0.0
-    us_withholding_tax_applied: bool
-    id_withholding_tax_applied: bool = False
-    is_us_situs: bool
     is_above_8pct_cap: bool
     is_above_12pct_trim: bool
 
@@ -396,14 +385,10 @@ class PortfolioRiskMetrics(BaseModel):
     max_drawdown: float
     sharpe_ratio: float
     position_cap_warnings: list[str]
-    us_estate_tax_exposure_usd: float
-    us_estate_tax_limit_usd: float = 60000.0
-    us_estate_tax_alert: bool
-    us_estate_tax_message: str
 
 
 class PortfolioAnalysisResponse(BaseModel):
-    base_currency: str = "SGD"
+    base_currency: str = "USD"
     as_of: str
     total_cost_base: float
     total_value_base: float
@@ -412,44 +397,15 @@ class PortfolioAnalysisResponse(BaseModel):
     unrealized_pnl_percent: float
     total_stock_move_pnl_base: float
     total_fx_move_pnl_base: float
-    total_annual_dividend_gross_base: float
-    total_annual_dividend_net_base: float
-    total_actual_dividends_net_base: float = 0.0
-    total_cashflows_net_base: float = 0.0
-    twrr_pct: float | None = None
-    modified_dietz_pct: float | None = None
     holdings: list[HoldingPerformance]
     allocation: PortfolioAllocationBreakdown
     risk: PortfolioRiskMetrics
     benchmark_comparison: dict[str, float]
 
 
-class PortfolioCashflowItem(BaseModel):
-    id: str
-    flow_date: str  # ISO YYYY-MM-DD
-    flow_type: str = Field(..., pattern="^(DEPOSIT|WITHDRAWAL)$")
-    amount: float = Field(..., gt=0)
-    currency: str = "SGD"
-    notes: str | None = None
-
-
-class PortfolioDividendItem(BaseModel):
-    id: str
-    ticker: str
-    ex_date: str | None = None
-    pay_date: str  # ISO YYYY-MM-DD
-    gross_amount: float = Field(..., ge=0)
-    currency: str = "USD"
-    tax_rate_pct: float | None = Field(default=None, ge=0, le=100)
-    tax_withheld: float = Field(default=0.0, ge=0)
-    net_amount: float = Field(..., ge=0)
-    notes: str | None = None
-
-
 class PortfolioAnalyzeRequest(BaseModel):
-    base_currency: str = "SGD"
+    base_currency: str = "USD"
     holdings: list[PortfolioHoldingItem]
-    id_dividend_tax_rate: float = Field(default=0.20, ge=0.0, le=0.50)
 
 
 class BacktestTradeRecord(BaseModel):
@@ -530,39 +486,6 @@ class WatchlistStateResponse(BaseModel):
 
 class PortfolioHoldingsReplaceRequest(BaseModel):
     holdings: list[PortfolioHoldingItem] = Field(default_factory=list, max_length=200)
-
-
-class PaperPositionItem(BaseModel):
-    id: str
-    ticker: str
-    side: str = Field(..., pattern="^(LONG|SHORT)$")
-    shares: float = Field(..., gt=0)
-    entry_price: float = Field(..., gt=0)
-    current_price: float = Field(..., gt=0)
-    currency: str = "USD"
-    take_profit: float | None = None
-    stop_loss: float | None = None
-    opened_at: str
-
-
-class PaperTradeItem(BaseModel):
-    id: str
-    ticker: str
-    side: str
-    shares: float
-    price: float
-    currency: str
-    fee: float = 0.0
-    realized_pnl: float | None = None
-    executed_at: str
-
-
-class PaperStatePayload(BaseModel):
-    cash_balance_usd: float = Field(..., ge=0)
-    initial_capital_usd: float = Field(default=100000.0, gt=0)
-    positions: list[PaperPositionItem] = Field(default_factory=list)
-    trades: list[PaperTradeItem] = Field(default_factory=list)
-    updated_at: str | None = None
 
 
 

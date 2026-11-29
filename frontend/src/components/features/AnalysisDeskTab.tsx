@@ -265,11 +265,9 @@ export function AnalysisDeskTab({ ticker }: AnalysisDeskTabProps) {
           </div>
 
           <div className="rounded-xl bg-zinc-950/70 border border-zinc-800/80 p-3 col-span-2 md:col-span-1">
-            <span className="text-[11px] font-medium text-zinc-400">1% Risk Size (8% Cap)</span>
-            <div className="mt-1 text-sm font-bold font-mono text-cyan-400">
-              {trade_plan.recommended_shares && trade_plan.recommended_shares > 0
-                ? `${trade_plan.recommended_shares.toLocaleString()} sh (${trade_plan.position_size_pct?.toFixed(1)}%)`
-                : 'N/A'}
+            <span className="text-[11px] font-medium text-zinc-400">Target 2 (Extended)</span>
+            <div className="mt-1 text-base font-bold font-mono text-cyan-400">
+              {trade_plan.target_2 ? formatCurrency(trade_plan.target_2, desk.currency) : 'N/A'}
             </div>
           </div>
         </div>

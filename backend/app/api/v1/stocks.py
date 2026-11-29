@@ -55,11 +55,10 @@ def get_history(
 def get_technical_desk(
     ticker: str,
     response: Response,
-    account_equity: float | None = Query(default=None, gt=0, description="Account equity for 1%-risk position sizing"),
 ) -> AnalysisDeskResponse:
     """Get institutional technical desk analysis report for ticker."""
     response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300, stale-while-revalidate=600"
-    return yf_service.get_technical_desk(ticker.upper(), account_equity=account_equity)
+    return yf_service.get_technical_desk(ticker.upper())
 
 
 @router.get("/{ticker}/backtest", response_model=BacktestResponse)

@@ -63,16 +63,13 @@ Over the last 20 bars:
 5. **Stage 3 (Distribution / Top — `BEARISH`):** $\text{Drawdown}_{300\text{d}} > -15\%$ AND ($C < \text{MA}_{50}$ OR $\text{MA}_{200\text{ slope}} < 0.1\%$). Confidence: `75%`.
 6. **Stage 0 (Unclear / Mixed Regime — `NEUTRAL`):** Fallback when none of Stages 1–4 cleanly match (`40%` confidence) -> returns **`NO SIGNAL`**, never a default buy.
 
-### 1.10 ATR Stops, Volatility-Scaled Targets, Breakout Filters & 1%-Risk Position Sizing
-- **Stage 0 (`NO SIGNAL`) & Stage 4 (`AVOID`):** All entry, stop, target, and sizing fields are `None` (`N/A`).
+### 1.10 ATR Stops, Volatility-Scaled Targets & Breakout Filters
+- **Stage 0 (`NO SIGNAL`) & Stage 4 (`AVOID`):** All entry, stop, and target fields are `None` (`N/A`).
 - **Stage 3 (`TAKE PROFIT`):** Trailing stop strictly below current price: $\text{SL} = \min(0.98 \cdot \text{MA}_{50},\ C_{\text{now}} - 1.5 \cdot \text{ATR}_{14})$ (fallback $0.96 \cdot C_{\text{now}}$ if $\ge C_{\text{now}}$). `target_1` only if $R > C_{\text{now}}$.
 - **Stage 1:** `HOLD` unless $\text{CMF}_{20} \ge 0.05$.
 - **Stage 2 Breakout Checks (`BUY ON BREAKOUT`):** When $C \ge 0.98 R$, requires **both** $\text{Excess Return vs Index} > 0\%$ AND $\text{Volume Surge} \ge 1.5\text{x}$. Otherwise downgrades to **`HOLD`**.
 - **Stage 2 Pullback / Weakness (`BUY ON WEAKNESS`):** $\text{Buy Zone} = [S,\ (S + C)/2]$, $\text{Stop Loss} = \max(0.01,\ \text{Buy}_{\min} - 1.5 \cdot \text{ATR}_{14})$.
 - **20-Day Volatility Envelope:** $\Delta_{20\text{d}} = C \cdot \text{clamp}(1.5 \cdot \sigma_{20\text{d}} \sqrt{20},\ 0.05,\ 0.30)$, bounding `target_1` and `target_2`.
-- **1%-Risk Position Sizing (8% Weight Cap, Lot-Rounded):**
-  $$\text{Shares} = \left\lfloor \frac{\min\left(\frac{0.01 \cdot \text{Equity}}{\text{Entry} - \text{SL}},\ \frac{0.08 \cdot \text{Equity}}{\text{Entry}}\right)}{\text{Lot Size}} \right\rfloor \times \text{Lot Size}$$
-  where $\text{Lot Size} = 100$ for `.JK` and `.SI`, `1` otherwise.
 
 ### 1.11 5-Pillar Evidence Scores & Volatility-Scaled 20-Bar Scenarios
 Uses **5 independent non-collinear pillars** (1 vote each: MA200 Trend, Swing Structure, Combined Volume Flow `CMF+VSA`, Combined Momentum `RSI+MACD`, and 20-bar Relative Strength) to compute an **Evidence Score** (`is_calibrated_probability = False`, bounds: `SIDEWAYS >= 10`, `UP >= 5`, `DOWN >= 5`, sum `= 100`).
@@ -90,12 +87,12 @@ Normalizes both stock and benchmark series to timezone-naive calendar dates and 
 
 ### 1.14 Walk-Forward Zero-Lookahead Backtester
 **Function:** `run_technical_desk_backtest` (`GET /api/v1/stocks/{ticker}/backtest`)
-- Starts after `warmup_bars = 200`; at each bar $i$ evaluates ONLY `df.iloc[:i+1]` with causal pivots, ATR stops, breakout volume + RS checks, and 1%-risk sizing (8% cap), executing entries/exits at bar $i+1$ `Open` (and intrabar stop-loss checks at `Low <= stop_loss`).
+- Starts after `warmup_bars = 200`; at each bar $i$ evaluates ONLY `df.iloc[:i+1]` with causal pivots, ATR stops, and breakout volume + RS checks, executing entries/exits at bar $i+1$ `Open` (and intrabar stop-loss checks at `Low <= stop_loss`).
 - Outputs Strategy vs. Index Total Return %, Excess Return %, CAGR %, Max Drawdown %, Sharpe Ratio, Win Rate %, Profit Factor, Trade Log, and Equity Curve.
 
 ---
 
-## 2. Multi-Asset Portfolio Analytics & Track Record
+## 2. Multi-Asset Portfolio Watcher Analytics
 
 **Source:** [`backend/app/services/portfolio_engine.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/services/portfolio_engine.py)
 
@@ -106,17 +103,10 @@ Normalizes both stock and benchmark series to timezone-naive calendar dates and 
 - $\text{FX Move}_{\text{base}} = S \cdot P_{\text{curr}} \cdot (\text{FX}_{\text{curr}} - \text{FX}_{\text{cost}})$
 - Exact identity: $\text{Unrealized P\&L}_{\text{base}} = \text{Stock Move}_{\text{base}} + \text{FX Move}_{\text{base}} - \text{Fees}_{\text{base}}$.
 
-### 2.2 Dividend Withholding Taxes & US Estate Tax
-- **US-Situs Equities:** `30%` US NRA withholding tax (`net = 0.70 * gross`), plus `$60,000` US Estate Tax exemption monitor.
-- **Indonesian Equities (`.JK`):** Configurable `id_dividend_tax_rate` (default `20%` NRA WHT, configurable e.g. `10%` domestic PPh Final or `0%`).
-- **Governance Caps:** `> 8%` concentration warning, `> 12%` trim warning.
-
-### 2.3 Cashflow-Adjusted Track Record (Modified Dietz & TWRR)
-- **Modified Dietz Return (%):**
-  $$R_{\text{MD}} = \frac{V_{\text{end}} - V_{\text{start}} - \sum_i CF_i}{V_{\text{start}} + \sum_i w_i CF_i} \times 100, \qquad w_i = \frac{T - t_i}{T}$$
-  where deposits are $+CF_i$ and withdrawals are $-CF_i$, and $V_{\text{end}}$ includes actual recorded net dividends from `/api/v1/portfolio/dividends`.
-- **Time-Weighted Rate of Return (TWRR %):**
-  $$\text{TWRR} = \left(\prod_{k} \frac{V_{\text{end}, k}}{V_{\text{begin}, k} + CF_k} - 1\right) \times 100$$
+### 2.2 Governance Concentration Caps & Portfolio Risk
+- **Concentration Caps:** `> 8%` single-position warning, `> 12%` trim warning across holdings weighed against `total_value_base`.
+- **Portfolio Risk Metrics:** Weighted portfolio beta vs. benchmark (`portfolio_beta`) and weighted annualized volatility (`annualized_volatility`).
+- **Allocation Breakdowns:** Sector, country, and currency percentage weights in the chosen base currency (`USD` default, or `SGD`/`IDR`).
 
 ---
 
@@ -135,14 +125,21 @@ Normalizes both stock and benchmark series to timezone-naive calendar dates and 
 
 ---
 
-## 4. Paper Trading, Estimated Price Impact & Charting VaR
+## 4. IDX Lot Calculator & Charting VaR
 
-**Sources:** [`usePaperTradingStore.ts`](file:///c:/Users/User/Documents/Project/stockpulse/frontend/src/stores/usePaperTradingStore.ts), [`formatters.ts`](file:///c:/Users/User/Documents/Project/stockpulse/frontend/src/lib/formatters.ts), [`PaperTradingDesk.tsx`](file:///c:/Users/User/Documents/Project/stockpulse/frontend/src/components/features/PaperTradingDesk.tsx), [`IdxLotCalculator.tsx`](file:///c:/Users/User/Documents/Project/stockpulse/frontend/src/components/features/IdxLotCalculator.tsx), [`PriceChart.tsx`](file:///c:/Users/User/Documents/Project/stockpulse/frontend/src/components/features/PriceChart.tsx)
+**Sources:** [`formatters.ts`](file:///c:/Users/User/Documents/Project/stockpulse/frontend/src/lib/formatters.ts), [`IdxLotCalculator.tsx`](file:///c:/Users/User/Documents/Project/stockpulse/frontend/src/components/features/IdxLotCalculator.tsx), [`PriceChart.tsx`](file:///c:/Users/User/Documents/Project/stockpulse/frontend/src/components/features/PriceChart.tsx)
 
-- **Starting Balances:** `Rp 100,000,000` (IDR), `$10,000` (USD), `S$10,000` (SGD).
-- **Market-Specific Broker Fees:**
-  - **IDX (`.JK` / `IDR`):** `0.15%` Buy, `0.25%` Sell (rounded to integer Rp).
-  - **SGX (`.SI` / `SGD`):** `0.08%` Buy/Sell (rounded to `0.01` SGD).
-  - **US (`USD`):** `0.00%` (`$0.00` fee, 2-decimal precision).
-- **Estimated Price Impact:** Requires real reported `volume > 0`; returns `N/A` / `Volume Unavailable` when missing (never fabricates ADV).
+- **IDX Lot Calculator (1 lot = 100 shares):** Estimates gross notional and standard IDX broker fees (**0.15% Buy**, **0.25% Sell**) without speculative price-impact slicing.
 - **Charting & VaR:** SMA, EMA, Bollinger Bands $(20, 2)$, Cumulative VWAP, Historical VaR (95% / 99%), Parametric VaR (`1.645s` / `2.326s`), $\text{CVaR}_{95\%}$, and Annualized Volatility ($s\sqrt{252}$).
+
+---
+
+## 5. Live Intelligence Feeds (`/macro`, `/news`, `/calendar`, `/models`, `/map`)
+
+**Source:** [`backend/app/services/intelligence.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/services/intelligence.py)
+
+- **Macro (`/api/v1/market/macro`):** US Treasury Par Yield Curve (`home.treasury.gov` daily CSV with Yahoo `^IRX`/`^FVX`/`^TNX`/`^TYX` fallback), `10Y − 2Y` curve spread, MAS SORA (`eservices.mas.gov.sg`), World Bank CPI inflation (`api.worldbank.org`), and live FX pairs.
+- **News (`/api/v1/market/news`):** Aggregated live RSS feeds from Yahoo Finance, CNBC Markets, and Google News Asia with keyword/region categorization (`US`, `SG`, `ID`, `TECH`, `MACRO`).
+- **Calendar (`/api/v1/market/calendar`):** Dynamic SGT market-hours/quarter clock paired with live `yfinance` upcoming earnings and ex-dividend dates across watched equities.
+- **Models (`/api/v1/market/models`):** Live **10-Month SMA** (~`210` trading days) trend signals across core ETFs/assets (`CSPX.L`, `VWRA.L`, `QQQ`, `ES3.SI`, `GC=F`) and dynamic portfolio concentration + first-order equity/FX stress checks.
+- **Heatmap (`/map`):** Live batch quote treemap covering US (16 equities), IDX (8 `.JK` equities), and SGX (6 `.SI` equities) with `1D` vs. `From 52W High` modes.

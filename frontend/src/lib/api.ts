@@ -1,11 +1,14 @@
 import type {
   AuthTokenResponse,
   AuthUserProfile,
-  CloudPaperState,
+  CalendarEventsResponse,
   FXRatesResponse,
+  MacroIntelligenceResponse,
   MarketStatusResponse,
   MarketSummary,
   MarketsOverviewResponse,
+  ModelsOverviewResponse,
+  NewsFeedResponse,
   Period,
   PortfolioAnalysisResponse,
   PortfolioHoldingItem,
@@ -99,10 +102,8 @@ export const fetchStockQuote = (ticker: string): Promise<StockQuote> =>
 export const fetchStockHistory = (ticker: string, period: Period): Promise<StockHistory> =>
   apiFetch<StockHistory>(`/api/v1/stocks/${encodeURIComponent(ticker)}/history?period=${period}`)
 
-export const fetchStockDesk = (ticker: string, accountEquity?: number): Promise<StockDeskResponse> => {
-  const qs = accountEquity && accountEquity > 0 ? `?account_equity=${encodeURIComponent(accountEquity)}` : ''
-  return apiFetch<StockDeskResponse>(`/api/v1/stocks/${encodeURIComponent(ticker)}/desk${qs}`)
-}
+export const fetchStockDesk = (ticker: string): Promise<StockDeskResponse> =>
+  apiFetch<StockDeskResponse>(`/api/v1/stocks/${encodeURIComponent(ticker)}/desk`)
 
 export const fetchStockBacktest = (
   ticker: string,
@@ -247,29 +248,26 @@ export const resetPersistedHoldings = (): Promise<PortfolioHoldingItem[]> =>
     method: 'POST',
   })
 
-export const fetchPortfolioAnalysis = (baseCurrency: string = 'SGD'): Promise<PortfolioAnalysisResponse> =>
+export const fetchPortfolioAnalysis = (baseCurrency: string = 'USD'): Promise<PortfolioAnalysisResponse> =>
   apiFetch<PortfolioAnalysisResponse>(`/api/v1/portfolio/analyze?base_currency=${encodeURIComponent(baseCurrency)}`)
 
 export const analyzeCustomPortfolio = (
   holdings: PortfolioHoldingItem[],
-  baseCurrency: string = 'SGD'
+  baseCurrency: string = 'USD'
 ): Promise<PortfolioAnalysisResponse> =>
   apiFetch<PortfolioAnalysisResponse>('/api/v1/portfolio/analyze', {
     method: 'POST',
     body: JSON.stringify({ holdings, base_currency: baseCurrency }),
   })
 
-// Cloud Paper Trading State APIs
-export const fetchPersistedPaperState = (): Promise<CloudPaperState> =>
-  apiFetch<CloudPaperState>('/api/v1/paper/state')
+export const fetchMacroIntelligence = (): Promise<MacroIntelligenceResponse> =>
+  apiFetch<MacroIntelligenceResponse>('/api/v1/market/macro')
 
-export const savePersistedPaperState = (state: CloudPaperState): Promise<CloudPaperState> =>
-  apiFetch<CloudPaperState>('/api/v1/paper/state', {
-    method: 'PUT',
-    body: JSON.stringify(state),
-  })
+export const fetchNewsFeed = (lens: string = 'ALL'): Promise<NewsFeedResponse> =>
+  apiFetch<NewsFeedResponse>(`/api/v1/market/news?lens=${encodeURIComponent(lens)}`)
 
-export const resetPersistedPaperState = (): Promise<CloudPaperState> =>
-  apiFetch<CloudPaperState>('/api/v1/paper/reset', {
-    method: 'POST',
-  })
+export const fetchCalendarEvents = (): Promise<CalendarEventsResponse> =>
+  apiFetch<CalendarEventsResponse>('/api/v1/market/calendar')
+
+export const fetchModelsOverview = (baseCurrency: string = 'USD'): Promise<ModelsOverviewResponse> =>
+  apiFetch<ModelsOverviewResponse>(`/api/v1/market/models?base_currency=${encodeURIComponent(baseCurrency)}`)

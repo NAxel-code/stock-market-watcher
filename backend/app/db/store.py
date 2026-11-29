@@ -92,15 +92,6 @@ class PersistenceStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_portfolio_owner ON portfolio_holdings(owner_id);
 
-                CREATE TABLE IF NOT EXISTS paper_accounts (
-                    owner_id TEXT PRIMARY KEY,
-                    cash_balance_usd REAL NOT NULL,
-                    initial_capital_usd REAL NOT NULL,
-                    positions_json TEXT NOT NULL DEFAULT '[]',
-                    trades_json TEXT NOT NULL DEFAULT '[]',
-                    updated_at TEXT NOT NULL
-                );
-
                 CREATE TABLE IF NOT EXISTS price_alerts (
                     id TEXT PRIMARY KEY,
                     owner_id TEXT NOT NULL,
@@ -115,34 +106,6 @@ class PersistenceStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_alerts_owner_active ON price_alerts(owner_id, is_active);
                 CREATE INDEX IF NOT EXISTS idx_alerts_active ON price_alerts(is_active);
-
-                CREATE TABLE IF NOT EXISTS portfolio_cashflows (
-                    id TEXT PRIMARY KEY,
-                    owner_id TEXT NOT NULL,
-                    flow_date TEXT NOT NULL,
-                    flow_type TEXT NOT NULL,
-                    amount REAL NOT NULL,
-                    currency TEXT NOT NULL,
-                    notes TEXT,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_cashflows_owner ON portfolio_cashflows(owner_id, flow_date);
-
-                CREATE TABLE IF NOT EXISTS portfolio_dividends (
-                    id TEXT PRIMARY KEY,
-                    owner_id TEXT NOT NULL,
-                    ticker TEXT NOT NULL,
-                    ex_date TEXT,
-                    pay_date TEXT NOT NULL,
-                    gross_amount REAL NOT NULL,
-                    currency TEXT NOT NULL,
-                    tax_rate_pct REAL,
-                    tax_withheld REAL NOT NULL DEFAULT 0.0,
-                    net_amount REAL NOT NULL,
-                    notes TEXT,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_dividends_owner ON portfolio_dividends(owner_id, pay_date);
                 """
             )
             conn.commit()
@@ -224,30 +187,6 @@ class PersistenceStore:
                 "UPDATE price_alerts SET owner_id = ? WHERE owner_id = ?",
                 (dst_owner, src_owner),
             )
-            # 4. Paper account merge if user has no paper account yet
-            dst_paper = conn.execute(
-                "SELECT 1 FROM paper_accounts WHERE owner_id = ?", (dst_owner,)
-            ).fetchone()
-            if not dst_paper:
-                src_paper = conn.execute(
-                    "SELECT cash_balance_usd, initial_capital_usd, positions_json, trades_json, updated_at FROM paper_accounts WHERE owner_id = ?",
-                    (src_owner,),
-                ).fetchone()
-                if src_paper:
-                    conn.execute(
-                        """
-                        INSERT INTO paper_accounts (owner_id, cash_balance_usd, initial_capital_usd, positions_json, trades_json, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            dst_owner,
-                            src_paper["cash_balance_usd"],
-                            src_paper["initial_capital_usd"],
-                            src_paper["positions_json"],
-                            src_paper["trades_json"],
-                            src_paper["updated_at"],
-                        ),
-                    )
             conn.commit()
 
     # ==========================================================
@@ -393,57 +332,6 @@ class PersistenceStore:
             return cur.rowcount > 0
 
     # ==========================================================
-    # Paper Trading Accounts
-    # ==========================================================
-    def get_paper_state(self, owner_id: str) -> dict[str, Any] | None:
-        with self._lock, self._connect() as conn:
-            row = conn.execute(
-                "SELECT cash_balance_usd, initial_capital_usd, positions_json, trades_json, updated_at FROM paper_accounts WHERE owner_id = ?",
-                (owner_id,),
-            ).fetchone()
-            if not row:
-                return None
-            return {
-                "cash_balance_usd": row["cash_balance_usd"],
-                "initial_capital_usd": row["initial_capital_usd"],
-                "positions": json.loads(row["positions_json"]),
-                "trades": json.loads(row["trades_json"]),
-                "updated_at": row["updated_at"],
-            }
-
-    def save_paper_state(self, owner_id: str, state: dict[str, Any]) -> dict[str, Any]:
-        now = datetime.now(UTC).isoformat()
-        with self._lock, self._connect() as conn:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO paper_accounts
-                (owner_id, cash_balance_usd, initial_capital_usd, positions_json, trades_json, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    owner_id,
-                    float(state["cash_balance_usd"]),
-                    float(state.get("initial_capital_usd", 100000.0)),
-                    json.dumps(state.get("positions", [])),
-                    json.dumps(state.get("trades", [])),
-                    now,
-                ),
-            )
-            conn.commit()
-        return {**state, "updated_at": now}
-
-    def reset_paper_state(self, owner_id: str, initial_capital_usd: float = 100000.0) -> dict[str, Any]:
-        return self.save_paper_state(
-            owner_id,
-            {
-                "cash_balance_usd": initial_capital_usd,
-                "initial_capital_usd": initial_capital_usd,
-                "positions": [],
-                "trades": [],
-            },
-        )
-
-    # ==========================================================
     # Price Alerts (24/7 Server-Side Evaluation)
     # ==========================================================
     def create_alert(self, owner_id: str, ticker: str, target_price: float, condition: str) -> dict[str, Any]:
@@ -527,103 +415,6 @@ class PersistenceStore:
             cur = conn.execute(
                 "DELETE FROM price_alerts WHERE id = ? AND owner_id = ?",
                 (alert_id, owner_id),
-            )
-            conn.commit()
-            return cur.rowcount > 0
-
-    # ==========================================================
-    # Portfolio Track Record: Cashflows & Actual Dividends
-    # ==========================================================
-    def list_cashflows(self, owner_id: str) -> list[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, flow_date, flow_type, amount, currency, notes
-                FROM portfolio_cashflows WHERE owner_id = ? ORDER BY flow_date ASC, created_at ASC
-                """,
-                (owner_id,),
-            ).fetchall()
-            return [dict(r) for r in rows]
-
-    def add_cashflow(self, owner_id: str, flow: dict[str, Any]) -> dict[str, Any]:
-        fid = flow.get("id") or f"cf-{uuid.uuid4().hex[:12]}"
-        now = datetime.now(UTC).isoformat()
-        with self._lock, self._connect() as conn:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO portfolio_cashflows
-                (id, owner_id, flow_date, flow_type, amount, currency, notes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    fid,
-                    owner_id,
-                    flow["flow_date"],
-                    flow["flow_type"].upper(),
-                    float(flow["amount"]),
-                    flow["currency"].upper(),
-                    flow.get("notes"),
-                    now,
-                ),
-            )
-            conn.commit()
-        return {**flow, "id": fid, "flow_type": flow["flow_type"].upper(), "currency": flow["currency"].upper()}
-
-    def delete_cashflow(self, owner_id: str, flow_id: str) -> bool:
-        with self._lock, self._connect() as conn:
-            cur = conn.execute(
-                "DELETE FROM portfolio_cashflows WHERE owner_id = ? AND id = ?",
-                (owner_id, flow_id),
-            )
-            conn.commit()
-            return cur.rowcount > 0
-
-    def list_dividends(self, owner_id: str) -> list[dict[str, Any]]:
-        with self._lock, self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, ticker, ex_date, pay_date, gross_amount, currency,
-                       tax_rate_pct, tax_withheld, net_amount, notes
-                FROM portfolio_dividends WHERE owner_id = ? ORDER BY pay_date ASC, created_at ASC
-                """,
-                (owner_id,),
-            ).fetchall()
-            return [dict(r) for r in rows]
-
-    def add_dividend(self, owner_id: str, div: dict[str, Any]) -> dict[str, Any]:
-        did = div.get("id") or f"div-{uuid.uuid4().hex[:12]}"
-        now = datetime.now(UTC).isoformat()
-        with self._lock, self._connect() as conn:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO portfolio_dividends
-                (id, owner_id, ticker, ex_date, pay_date, gross_amount, currency,
-                 tax_rate_pct, tax_withheld, net_amount, notes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    did,
-                    owner_id,
-                    div["ticker"].upper(),
-                    div.get("ex_date"),
-                    div["pay_date"],
-                    float(div["gross_amount"]),
-                    div["currency"].upper(),
-                    div.get("tax_rate_pct"),
-                    float(div.get("tax_withheld", 0.0)),
-                    float(div["net_amount"]),
-                    div.get("notes"),
-                    now,
-                ),
-            )
-            conn.commit()
-        return {**div, "id": did, "ticker": div["ticker"].upper(), "currency": div["currency"].upper()}
-
-    def delete_dividend(self, owner_id: str, div_id: str) -> bool:
-        with self._lock, self._connect() as conn:
-            cur = conn.execute(
-                "DELETE FROM portfolio_dividends WHERE owner_id = ? AND id = ?",
-                (owner_id, div_id),
             )
             conn.commit()
             return cur.rowcount > 0

@@ -350,9 +350,9 @@ export function TerminalDashboard() {
   const fxMoveValue = portfolioSnap
     ? convertSnapMetric(portfolioSnap.total_fx_move_pnl_base, portfolioSnap.base_currency)
     : null
-  const netDividendValue = portfolioSnap
-    ? convertSnapMetric(portfolioSnap.total_annual_dividend_net_base, portfolioSnap.base_currency)
-    : convertSnapMetric(1840, 'SGD')
+  const feesValue = portfolioSnap
+    ? convertSnapMetric(portfolioSnap.total_fees_base ?? 0, portfolioSnap.base_currency)
+    : 0
 
   const filteredNews = SAMPLE_NEWS.filter((item) => {
     if (newsFilter === 'ALL') return true
@@ -507,7 +507,7 @@ export function TerminalDashboard() {
             {isId ? 'Selisih translasi lintas mata uang' : 'Cross-currency translation drag'}
           </div>
           <div className="text-[10px] text-[#71717a] mt-2.5 pt-2 border-t border-[#1c1c21]">
-            {isId ? 'Dividen Bersih' : 'Net Dividend'}: {formatCurrency(netDividendValue, baseCurrency)}
+            {isId ? 'Biaya Terpisah' : 'Fees Isolated'}: {formatCurrency(feesValue, baseCurrency)}
           </div>
         </div>
       </div>
@@ -732,11 +732,11 @@ export function TerminalDashboard() {
             <div className="py-1 text-xs flex items-start justify-between gap-2">
               <div className="font-sans text-[#e4e4e7]">
                 {portfolioSnap
-                  ? `${isId ? 'Eksposur aset AS' : 'US-situs exposure'} US$${Math.round(portfolioSnap.risk.us_estate_tax_exposure_usd / 1000)}k / US$60k`
-                  : 'US-situs holdings US$44k of US$60k'}
+                  ? `${isId ? 'Beta / Volatilitas Portofolio' : 'Portfolio Beta / Vol'}: ${portfolioSnap.risk.portfolio_beta.toFixed(2)} · ${portfolioSnap.risk.annualized_volatility.toFixed(1)}%`
+                  : 'Portfolio Beta 1.05 · Vol 18.4%'}
               </div>
               <span className="text-[10px] font-medium text-[#71717a] shrink-0">
-                {isId ? 'INFO · BATAS ESTATE' : 'INFO · ESTATE LIMIT'}
+                {isId ? 'INFO · RISIKO' : 'INFO · RISK'}
               </span>
             </div>
           </div>

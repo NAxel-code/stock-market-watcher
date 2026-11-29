@@ -6,7 +6,7 @@
 
 </div>
 
-> **StockPulse** adalah terminal intelijen pasar modal dan analisis kuantitatif real-time untuk bursa Amerika Serikat (US) dan Indonesia (IDX / BEI). Dibangun dengan sistem desain minimalis *Obsidian Vault* berstandar Awwwards, arsitektur serverless gratis (*100% free tier*), charting TradingView Lightweight Charts dengan *1-Click Technical Indicator Tray*, Paper Trading Simulator interaktif dengan *auto-snapping* Fraksi Harga resmi BEI, analitik *Stan Weinstein 4-Stage Technical Desk*, serta pemodelan dampak pasar *Almgren-Chriss*.
+> **StockPulse** adalah pemantau pasar modal dan analitik kuantitatif real-time untuk bursa Amerika Serikat (US), Singapura (SGX), dan Indonesia (IDX / BEI). Dibangun dengan sistem desain minimalis *Obsidian Vault* berstandar Awwwards, arsitektur serverless gratis (*100% free tier*), charting TradingView Lightweight Charts dengan *1-Click Technical Indicator Tray*, analitik *Stan Weinstein 4-Stage Technical Desk* + *2-Year Walk-Forward Backtester*, pemisahan atribusi portofolio *Stock vs. FX*, serta umpan data live tanpa API key di halaman **Macro**, **News**, **Calendar**, **Models**, dan **Heatmap**.
 
 ---
 
@@ -16,8 +16,8 @@
 [![Desain](https://img.shields.io/badge/Desain-Obsidian%20Vault%20Minimalist-07080A)](https://tailwindcss.com)
 [![TypeScript](https://img.shields.io/badge/Bahasa-TypeScript%205-3178C6?logo=typescript)](https://www.typescriptlang.org)
 [![Charts](https://img.shields.io/badge/Grafik-Lightweight--Charts%20v5-blue?logo=tradingview)](https://tradingview.github.io/lightweight-charts/)
-[![Vitest](https://img.shields.io/badge/Vitest-90%20Lulus%20(100%25)-green?logo=vitest)](https://vitest.dev)
-[![Pytest](https://img.shields.io/badge/Pytest-57%20Lulus%20(100%25)-green?logo=pytest)](https://pytest.org)
+[![Vitest](https://img.shields.io/badge/Vitest-100%20Lulus%20(100%25)-green?logo=vitest)](https://vitest.dev)
+[![Pytest](https://img.shields.io/badge/Pytest-86%20Lulus%20(100%25)-green?logo=pytest)](https://pytest.org)
 [![E2E Testing](https://img.shields.io/badge/Playwright-5%20Tahap%20Lulus-45ba4b?logo=playwright)](https://playwright.dev)
 [![Database](https://img.shields.io/badge/Database-Supabase-3ECF8E?logo=supabase)](https://supabase.com)
 [![Live Demo](https://img.shields.io/badge/Demo%20Langsung-Vercel%20Production-success?logo=vercel&logoColor=white)](https://stock-market-watcher-lemon.vercel.app)
@@ -38,10 +38,10 @@ Charting interaktif dengan **Indicator Tray** 1-klik (**EMA 9**, **EMA 21**, **S
 
 ---
 
-### 2. 💼 Paper Trading Execution Desk & Telemetri Portofolio
-Simulasi transaksi saham dengan pemantauan telemetri portofolio real-time, tiket order market & limit, penyesuaian fraksi harga BEI otomatis, impor target 1-klik dari Meja Teknikal, dan pemangkasan posisi (*position trimming*).
+### 2. 💼 Portofolio Watcher Multi-Mata Uang & Intelijen Pasar Global
+Pemantau kepemilikan multi-mata uang (**USD** default, **SGD**, **IDR**) dengan pemisahan murni **Stock vs. FX Move** (biaya broker terisolasi), peringatan konsentrasi **8% / 12%**, serta umpan data live gratis tanpa API key pada halaman `/macro`, `/news`, `/calendar`, `/models`, dan `/map`.
 
-![Paper Trading Desk](./docs/screenshots/webapp_test_paper_trading.png)
+![Portfolio Tracker](./docs/screenshots/portfolio-live.png)
 
 ---
 
@@ -222,33 +222,18 @@ Proyek ini menerapkan *Test-Driven Development (TDD)* yang ketat untuk menjamin 
 ### Pengujian Frontend Unit & Komponen (Vitest)
 ```bash
 cd frontend
-npm test
+npm test -- --run
 ```
-> **Hasil Uji Terbaru**: **90 / 90 tes lulus (100% LULUS)** di 18 test suite:
-> - `PaperTradingDesk.test.tsx` (4 tes) - *Tiket order, impor target desk, toggle BUY/SELL*
-> - `PriceChart.test.tsx` (5 tes) - *Candlestick, OHLC Bar, VaR Risk, Indicator Tray, Theater Mode*
-> - `usePaperTradingStore.test.ts` (8 tes) - *Akuntansi order, fee, trimming posisi, jaminan short*
-> - `indicators.test.ts` (4 tes) - *Kalkulasi EMA 9/21, SMA 20, Bollinger Bands, dan VWAP*
-> - `formatters.test.ts` (12 tes) - *Tick size fraksi BEI, stepping harga, lot, dan mata uang*
-> - `StockCard.test.tsx` (9 tes)
-> - `AnalysisDeskTab.test.tsx` (3 tes)
-> - `IdxLotCalculator.test.tsx` (3 tes)
-> - `SpotlightTour.test.tsx` (5 tes)
-> - `TutorialModal.test.tsx` (5 tes)
-> - `DenoisedCorrelationHeatmap.test.tsx` (4 tes)
-> - `MarketStatusRibbon.test.tsx` (1 tes)
-> - `SectorFilterBar.test.tsx` (3 tes)
-> - `FiftyTwoWeekRangeBar.test.tsx` (2 tes)
-> - `MultiHorizonReturns.test.tsx` (2 tes)
-> - `Sparkline.test.tsx` (4 tes)
-> - `api.test.ts` (9 tes)
-> - `useUIStore.test.ts` (7 tes)
+> **Hasil Uji Terbaru**: **100 / 100 tes lulus (100% LULUS)** di 23 file test (`IdxLotCalculator.test.tsx`, `DenoisedCorrelationHeatmap.test.tsx`, `TutorialModal.test.tsx`, `SpotlightTour.test.tsx`, `MarketsPage.test.tsx`, `PortfolioPage.test.tsx`, `PriceChart.test.tsx`, `AnalysisDeskTab.test.tsx`, `StockCard.test.tsx`, `formatters.test.ts`, `api.test.ts`, `indicators.test.ts`, dll.).
 
 ### Pengujian Backend Unit & Service (Pytest)
 ```bash
 cd backend
-.\venv\Scripts\pytest -v
+.\venv\Scripts\python.exe -m pytest -q
 ```
+> **Hasil Uji Terbaru**: **86 / 86 tes lulus (100% LULUS)** di 13 file test (`test_technical_desk.py`, `test_portfolio.py`, `test_intelligence.py`, `test_idx_rules.py`, `test_api.py`, dll.).
+
+> 📚 Referensi lengkap seluruh API eksternal dan internal tersedia di [docs/API-Reference-StockPulse.md](./docs/API-Reference-StockPulse.md).
 > **Hasil Uji Terbaru**: **57 / 57 tes lulus (100% LULUS)**:
 > - `test_technical_desk.py` (12 tes) - *Analisis stage, VSA, CMF, momentum & skenario*
 > - `test_api.py` (15 tes) - *Endpoints, penanganan error, batch & validasi*

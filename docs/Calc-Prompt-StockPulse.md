@@ -48,14 +48,13 @@ Implement and verify the complete mathematical and financial calculation suite a
    - **Stage 0 (Unclear/Mixed, `NEUTRAL`):** Fallback (`confidence = 40`). Never default unclear stocks to Stage 1 / Buy.
    - All stage descriptions and trade rationales must be dynamically generated from the actual computed numbers (never static text that contradicts `trend_structure`).
 
-6. **ATR Trade Plan, Breakout Filters & 1%-Risk Position Sizing (`generate_trade_plan`)**
-   - **Stage 0 (`NO SIGNAL`)** and **Stage 4 (`AVOID`)**: set `buy_area_min = buy_area_max = stop_loss = target_1 = target_2 = None`, `risk_reward_ratio = "N/A"`, and all sizing fields `None`.
+6. **ATR Trade Plan & Breakout Filters (`generate_trade_plan`)**
+   - **Stage 0 (`NO SIGNAL`)** and **Stage 4 (`AVOID`)**: set `buy_area_min = buy_area_max = stop_loss = target_1 = target_2 = None`, `risk_reward_ratio = "N/A"`.
    - **Stage 3 (`TAKE PROFIT`)**: trailing `stop_loss = min(0.98 * MA50, C - 1.5 * ATR_14)` strictly `< current_price` (fallback `0.96 * C` if needed); `target_1 = R` only if `R > C`, else `None`; `target_2 = None`.
    - **Stage 1**: `HOLD` unless `CMF_20 >= 0.05`.
    - **Stage 2 Breakout**: when `C >= 0.98 * R`, emit `BUY ON BREAKOUT` **only** if `alpha_pct > 0` AND `volume_surge_ratio >= 1.5`; otherwise emit `HOLD` with ATR trailing stop.
    - **Stage 2 Pullback/Weakness**: `BUY ON WEAKNESS` with `buy_min = S`, `buy_max = (S + C)/2`, `stop_loss = max(0.01, buy_min - 1.5 * ATR_14)`, and targets bounded by the 20-day volatility envelope `C * clamp(1.5 * vol_20d * sqrt(20), 0.05, 0.30)`.
-   - **Position Sizing** (for `BUY ON BREAKOUT` / `BUY ON WEAKNESS`):
-     `shares = floor(min((0.01 * equity) / (buy_max - stop_loss), (0.08 * equity) / buy_max) / lot_size) * lot_size` (`lot_size = 100` for `.JK`/`.SI`, `1` otherwise; default `equity = 100_000_000` for `.JK`, `10_000` otherwise).
+   - Note: StockPulse is a pure Stock Watcher (no order sizing, paper-trading balances, or execution slicing).
 
 7. **5-Pillar Evidence Scores & Volatility-Scaled Scenarios (`generate_scenarios`)**
    - Score **5 independent non-collinear pillars** (MA200 trend, Swing Structure, Combined Volume Flow `CMF+VSA`, Combined Momentum `RSI+MACD`, 20-bar Relative Strength).
@@ -75,28 +74,26 @@ Implement and verify the complete mathematical and financial calculation suite a
 
 ---
 
-### 2. Multi-Asset Portfolio & Track Record (`backend/app/services/portfolio_engine.py`, `db/store.py`, `api/v1/portfolio.py`)
+### 2. Multi-Asset Portfolio Watcher (`backend/app/services/portfolio_engine.py`, `db/store.py`, `api/v1/portfolio.py`)
 - **Pure Stock vs. FX Split (fees isolated):**
   - `fees_base = fees * cost_fx_rate`
   - `stock_move_base = shares * (P_curr - P_cost) * cost_fx_rate`
   - `fx_move_base = shares * P_curr * (current_fx_rate - cost_fx_rate)`
   - Verify `unrealized_pnl_base == stock_move_base + fx_move_base - fees_base`.
-- **Dividend Taxes & Estate Tax:** `30%` US WHT for US-situs + `$60,000` NRA estate tax alert; `20%` default (configurable) ID WHT for `.JK` holdings.
-- **Track Record Cashflows & Dividends:** Persist deposits/withdrawals (`/portfolio/cashflows`) and actual paid dividends (`/portfolio/dividends`); compute **Modified Dietz** and **TWRR** returns.
+- **Concentration Caps & Risk:** Flag holdings exceeding `> 8%` concentration cap and `> 12%` trim warning; compute weighted `portfolio_beta` and `annualized_volatility` in base currency (`USD` default).
 
 ---
 
 ### 3. IDX Rules (`backend/app/services/idx_rules.py`)
 - **Tick Size:** `<200 -> 1`, `200–499 -> 2`, `500–1999 -> 5`, `2000–4999 -> 10`, `>=5000 -> 25`.
-- **Current `PRE_2027` Regime (until `2026-12-31`):** `Rp 1` minimum price floor, ARA `35% / 25% / 20%`, ARB `7%` across all tiers.
+- **Current `PRE_2027` Regime (until `2026-12-31`):** `Rp 1` minimum price floor, ARA `35% / 25% / 20%`, ARB `7%` across tiers.
 - **Configurable `POST_2027` Switch (`>= 2027-01-01`):** `IDX_RULE_PROFILES["POST_2027"]` switchable by `effective_date` or `regime_override`.
 - **Trading Hours (WIB):** Mon–Thu Session 1 `09:00–12:00`, Lunch `12:00–13:30`, Session 2 `13:30–15:49`; Fri Session 1 `09:00–11:30`, Lunch `11:30–14:00`, Session 2 `14:00–15:49`.
 
 ---
 
-### 4. Paper Trading, Price Impact & Charting VaR (`frontend/src/`)
-- **Accounts:** `Rp 100,000,000` (IDR), `$10,000` (USD), `S$10,000` (SGD).
-- **Market Fees & Precision:** IDX `0.15%` buy / `0.25%` sell (integer Rp); SGX `0.08%` (`0.01` SGD precision); US `0%` (`0.01` USD precision).
-- **Estimated Price Impact:** Never fabricate `15,000,000` ADV when `volume` is missing; display `N/A` / `Volume Unavailable`.
+### 4. Live Intelligence Feeds & Charting VaR (`backend/app/services/intelligence.py`, `frontend/src/`)
+- **Macro / News / Calendar / Models:** Live US Treasury Par Yield Curve CSV (`home.treasury.gov` + Yahoo fallback), MAS SORA, World Bank CPI, Yahoo/CNBC/Google News RSS feeds, `yfinance` earnings & ex-dividend dates, and 10-Month SMA trend signals across core ETFs (`CSPX.L`, `VWRA.L`, `QQQ`, `ES3.SI`, `GC=F`).
+- **IDX Lot Calculator & Charting VaR:** Simple 1-lot = 100 shares notional + `0.15%`/`0.25%` fee estimator (`IdxLotCalculator.tsx`) and TradingView Canvas (`PriceChart.tsx`) with SMA, EMA, Bollinger Bands `(20, 2)`, VWAP, Historical VaR (`95%` / `99%`), and `CVaR_95%`.
 - **Charting & VaR:** SMA, EMA, Bollinger Bands `(20, 2)`, VWAP, Historical & Parametric VaR (95%/99%), `CVaR 95%`, and annualized volatility (`std * sqrt(252)`).
 ```
