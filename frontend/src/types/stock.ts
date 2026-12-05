@@ -387,7 +387,10 @@ export interface AuthUserProfile {
   email: string
   display_name?: string | null
   created_at: string
+  role?: UserRole
 }
+
+export type UserRole = 'user' | 'admin'
 
 export interface AuthTokenResponse {
   access_token: string
@@ -401,8 +404,20 @@ export interface WatchlistStateResponse {
   items: Array<{ ticker: string; added_at: string }>
 }
 
+export interface CentralBankRow {
+  market: 'US' | 'SGX' | 'IDX'
+  bank: string
+  indicator: string
+  value_pct: number | null
+  as_of: string | null
+  source: string | null
+  status: 'connected' | 'not_connected'
+}
+
 export interface MacroIntelligenceResponse {
   as_of: string
+  market?: 'GLOBAL' | 'US' | 'SGX' | 'IDX'
+  central_banks?: CentralBankRow[]
   treasury: {
     source: string
     as_of_date: string
@@ -413,12 +428,12 @@ export interface MacroIntelligenceResponse {
       change_1m_bps: number | null
     }>
     spread_10y_2y: number | null
-  }
+  } | null
   mas: {
     sora_pct: number | null
     as_of: string | null
     source: string
-  }
+  } | null
   inflation: Array<{
     country: string
     label: string
@@ -444,6 +459,7 @@ export interface NewsFeedResponse {
     published_at: string
     published_display: string
     tags: string[]
+    market?: 'US' | 'SGX' | 'IDX'
   }>
 }
 
@@ -460,7 +476,7 @@ export interface CalendarEventsResponse {
     date_iso: string
     date_label: string
     days_away: number
-    market: 'US' | 'SG' | 'ID' | string
+    market: 'US' | 'SGX' | 'IDX' | string
     type: string
     ticker: string
     event: string
@@ -489,6 +505,7 @@ export interface ModelsOverviewResponse {
   }
   stress_tests: Array<{
     scenario: string
+    market?: 'US' | 'SGX' | 'IDX'
     hits: string
     portfolio_pct: number
     impact_base: number
@@ -507,3 +524,55 @@ export interface TriggeredAlertEvent {
 
 
 
+
+// ---------------------------------------------------------------------------
+// Market layers (GLOBAL · US · SGX · IDX)
+// ---------------------------------------------------------------------------
+export type MarketCode = 'US' | 'SGX' | 'IDX'
+export type MarketParamCode = 'GLOBAL' | MarketCode
+
+export interface LayerStockRow {
+  ticker: string
+  name: string
+  market: MarketCode
+  sector: string
+  currency: string
+  price: number
+  change_percent: number
+  volume?: number | null
+  market_cap?: number | null
+  distance_from_52w_high?: number | null
+  fifty_two_week_position?: number | null
+}
+
+export interface MoversResponse {
+  market: MarketParamCode
+  as_of: string
+  universe_size: number
+  gainers: LayerStockRow[]
+  losers: LayerStockRow[]
+  most_active: LayerStockRow[]
+}
+
+export interface SectorRow {
+  sector: string
+  avg_change_percent: number
+  count: number
+  best?: string | null
+  worst?: string | null
+  by_market: Partial<Record<MarketCode, number>>
+}
+
+export interface SectorsResponse {
+  market: MarketParamCode
+  as_of: string
+  sectors: SectorRow[]
+}
+
+export interface ScreenerResponse {
+  market: MarketParamCode
+  as_of: string
+  universe_size: number
+  filters: Record<string, number | string | null>
+  rows: LayerStockRow[]
+}

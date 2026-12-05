@@ -7,7 +7,6 @@ import {
   X,
   Search,
   Clock,
-  Calculator,
   Bell,
   HelpCircle,
   TrendingUp,
@@ -79,26 +78,8 @@ const STEPS: Step[] = [
   },
   {
     id: 3,
-    title: 'IDX Lot Sizing & Fees',
-    badge: 'Step 3',
-    targetId: 'tour-stock-grid',
-    targetLabel: 'Stock Cards & IDX Lot Calculator',
-    Icon: Calculator,
-    headline: 'Calculate capital requirements (1 lot = 100 shares) and transaction fees',
-    description:
-      'Equities in Indonesia trade strictly in lots. Every IDX stock detail page provides an interactive lot calculator.',
-    tips: [
-      '1 Lot = 100 shares (automatically multiplied by live market price).',
-      'Estimates broker commission and exchange levies (~0.15% buy, ~0.25% sell).',
-      'Quick chips for 1, 5, 10, 50, and 100 lots for fast position estimation.',
-    ],
-    accentBg: 'from-emerald-500/10 via-emerald-500/5 to-transparent border-emerald-500/30',
-    accentIcon: 'bg-emerald-600 text-white',
-  },
-  {
-    id: 4,
     title: 'Watchlists & Price Alerts',
-    badge: 'Step 4',
+    badge: 'Step 3',
     targetId: 'tour-stock-grid',
     targetLabel: 'Watchlist Grid & Price Alerts',
     Icon: Bell,
@@ -299,7 +280,7 @@ export function TutorialModal({ isOpen, onClose, onStartSpotlightTour }: Tutoria
               }`}
             >
               <Sparkles className="h-4 w-4 text-blue-400" />
-              <span>Quick Tour (4 Steps)</span>
+              <span>Quick Tour (3 Steps)</span>
             </button>
             <button
               type="button"

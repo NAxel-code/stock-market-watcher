@@ -7,12 +7,15 @@ import os
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Header, HTTPException
+from fastapi import Depends, Header, HTTPException
 from jose import JWTError, jwt
 
 from app.core.config import settings
+
+if TYPE_CHECKING:
+    from app.db.store import PersistenceStore
 
 logger = logging.getLogger(__name__)
 
@@ -54,12 +57,13 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, email: str, role: str = "user") -> str:
     """Create a signed JWT access token scoped to user_id."""
     now = datetime.now(UTC)
     payload = {
         "sub": user_id,
         "email": email,
+        "role": role,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp()),
     }
@@ -116,3 +120,35 @@ def get_authenticated_user(
     if not claims:
         raise HTTPException(status_code=401, detail="Invalid or expired access token")
     return claims
+
+
+ADMIN_MIN_PASSWORD_LENGTH = 12
+
+
+def require_admin(
+    claims: Annotated[dict[str, str], Depends(get_authenticated_user)],
+) -> dict[str, str]:
+    """FastAPI dependency allowing only accounts whose current DB role is admin."""
+    from app.db import store as store_module
+
+    user = store_module.store.get_user_by_id(claims["id"])
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return claims
+
+
+def seed_admin_from_settings(target_store: "PersistenceStore") -> bool:
+    """Create or update the admin account from ADMIN_EMAIL / ADMIN_PASSWORD. Returns True when seeded."""
+    email = settings.admin_email.strip()
+    password = settings.admin_password
+    if not email or not password:
+        return False
+    if len(password) < ADMIN_MIN_PASSWORD_LENGTH:
+        logger.error(
+            "ADMIN_PASSWORD must be at least %d characters; admin account was not created.",
+            ADMIN_MIN_PASSWORD_LENGTH,
+        )
+        return False
+    target_store.ensure_admin(email, hash_password(password))
+    logger.info("Admin account ensured for configured ADMIN_EMAIL")
+    return True

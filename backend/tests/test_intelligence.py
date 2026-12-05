@@ -26,6 +26,7 @@ def test_market_macro_endpoint(client) -> None:
         patch("app.services.intelligence._fetch_us_treasury_curve", return_value=mock_treasury),
         patch("app.services.intelligence._fetch_mas_sora", return_value=mock_mas),
         patch("app.services.intelligence._fetch_world_bank_cpi", return_value=mock_cpi),
+        patch("app.services.intelligence._fetch_fed_target_upper", return_value={"value_pct": 3.75, "as_of": "2026-12-01"}),
         patch("app.services.yahoo_finance.get_batch_quotes", return_value=[]),
     ):
         resp = client.get("/api/v1/market/macro")
@@ -95,3 +96,19 @@ def test_market_models_endpoint(client) -> None:
         assert len(body["trend_signals"]) == 5
         assert body["trend_signals"][0]["signal"] == "HOLD"
         assert len(body["stress_tests"]) == 4
+
+
+def test_fed_target_upper_parses_ny_fed_effr() -> None:
+    from unittest.mock import MagicMock
+
+    from app.services import intelligence
+
+    payload = {"refRates": [{"effectiveDate": "2026-12-03", "type": "EFFR", "percentRate": 3.89, "targetRateFrom": 3.75, "targetRateTo": 4.0}]}
+    client = MagicMock()
+    client.__enter__.return_value.get.return_value = MagicMock(status_code=200, json=lambda: payload)
+    with patch("app.services.intelligence.httpx.Client", return_value=client):
+        assert intelligence._fetch_fed_target_upper() == {"value_pct": 4.0, "as_of": "2026-12-03"}
+
+    client.__enter__.return_value.get.return_value = MagicMock(status_code=200, json=lambda: {"refRates": []})
+    with patch("app.services.intelligence.httpx.Client", return_value=client):
+        assert intelligence._fetch_fed_target_upper() is None

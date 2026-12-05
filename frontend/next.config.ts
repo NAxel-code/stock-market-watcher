@@ -16,6 +16,13 @@ const nextConfig: NextConfig = {
         destination: '/stocks/:ticker*',
         permanent: true,
       },
+      // Pre-layer routes now live under /global/<page>
+      { source: '/markets', destination: '/global/overview', permanent: true },
+      ...['portfolio', 'watchlist', 'map', 'screener', 'calendar', 'news', 'macro', 'models'].map((page) => ({
+        source: `/${page}`,
+        destination: `/global/${page}`,
+        permanent: true,
+      })),
     ]
   },
 };

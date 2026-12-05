@@ -175,8 +175,16 @@ def test_stock_technical_desk(client: TestClient) -> None:
         ),
         mindset_guardrail="Test mindset rule",
     )
-    with patch("app.api.v1.stocks.yf_service.get_technical_desk", return_value=mock_desk):
-        response = client.get("/api/v1/stocks/AAPL/desk")
+    from app.core.security import require_admin
+    from app.main import app
+
+    app.dependency_overrides[require_admin] = lambda: {"id": "admin-1", "email": "admin@x.test"}
+    try:
+        with patch("app.api.v1.stocks.yf_service.get_technical_desk", return_value=mock_desk):
+            response = client.get("/api/v1/stocks/AAPL/desk")
+    finally:
+        app.dependency_overrides.pop(require_admin, None)
+    assert response.headers["cache-control"].startswith("private")
     assert response.status_code == 200
     data = response.json()
     assert data["ticker"] == "AAPL"
