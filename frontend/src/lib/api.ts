@@ -4,15 +4,18 @@ import type {
   CalendarEventsResponse,
   FXRatesResponse,
   MacroIntelligenceResponse,
+  MarketParamCode,
   MarketStatusResponse,
   MarketSummary,
-  MarketsOverviewResponse,
   ModelsOverviewResponse,
+  MoversResponse,
   NewsFeedResponse,
   Period,
   PortfolioAnalysisResponse,
   PortfolioHoldingItem,
   PriceAlert,
+  ScreenerResponse,
+  SectorsResponse,
   StockDeskResponse,
   StockHistory,
   StockQuote,
@@ -180,6 +183,12 @@ export const loginAccount = (payload: {
     body: JSON.stringify(payload),
   })
 
+export const loginAdminAccount = (payload: { email: string; password: string }): Promise<AuthTokenResponse> =>
+  apiFetch<AuthTokenResponse>('/api/v1/auth/admin/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
 export const fetchCurrentUser = (): Promise<AuthUserProfile> =>
   apiFetch<AuthUserProfile>('/api/v1/auth/me')
 
@@ -216,9 +225,6 @@ export const fetchWatchlistCorrelation = (
 
 export const fetchFXRates = (): Promise<FXRatesResponse> =>
   apiFetch<FXRatesResponse>('/api/v1/market/fx')
-
-export const fetchMarketsOverview = (): Promise<MarketsOverviewResponse> =>
-  apiFetch<MarketsOverviewResponse>('/api/v1/market/overview')
 
 export const fetchDefaultPortfolio = (): Promise<PortfolioHoldingItem[]> =>
   apiFetch<PortfolioHoldingItem[]>('/api/v1/portfolio/default')
@@ -260,14 +266,39 @@ export const analyzeCustomPortfolio = (
     body: JSON.stringify({ holdings, base_currency: baseCurrency }),
   })
 
-export const fetchMacroIntelligence = (): Promise<MacroIntelligenceResponse> =>
-  apiFetch<MacroIntelligenceResponse>('/api/v1/market/macro')
+export const fetchMacroIntelligence = (market: MarketParamCode = 'GLOBAL'): Promise<MacroIntelligenceResponse> =>
+  apiFetch<MacroIntelligenceResponse>(`/api/v1/market/macro?market=${market}`)
 
-export const fetchNewsFeed = (lens: string = 'ALL'): Promise<NewsFeedResponse> =>
-  apiFetch<NewsFeedResponse>(`/api/v1/market/news?lens=${encodeURIComponent(lens)}`)
+export const fetchNewsFeed = (lens: string = 'ALL', market: MarketParamCode = 'GLOBAL'): Promise<NewsFeedResponse> =>
+  apiFetch<NewsFeedResponse>(`/api/v1/market/news?lens=${encodeURIComponent(lens)}&market=${market}`)
 
-export const fetchCalendarEvents = (): Promise<CalendarEventsResponse> =>
-  apiFetch<CalendarEventsResponse>('/api/v1/market/calendar')
+export const fetchCalendarEvents = (market: MarketParamCode = 'GLOBAL'): Promise<CalendarEventsResponse> =>
+  apiFetch<CalendarEventsResponse>(`/api/v1/market/calendar?market=${market}`)
 
-export const fetchModelsOverview = (baseCurrency: string = 'USD'): Promise<ModelsOverviewResponse> =>
-  apiFetch<ModelsOverviewResponse>(`/api/v1/market/models?base_currency=${encodeURIComponent(baseCurrency)}`)
+export const fetchModelsOverview = (
+  baseCurrency: string = 'USD',
+  market: MarketParamCode = 'GLOBAL'
+): Promise<ModelsOverviewResponse> =>
+  apiFetch<ModelsOverviewResponse>(
+    `/api/v1/market/models?base_currency=${encodeURIComponent(baseCurrency)}&market=${market}`
+  )
+
+export const fetchMarketMovers = (market: MarketParamCode): Promise<MoversResponse> =>
+  apiFetch<MoversResponse>(`/api/v1/market/movers?market=${market}`)
+
+export const fetchMarketSectors = (market: MarketParamCode): Promise<SectorsResponse> =>
+  apiFetch<SectorsResponse>(`/api/v1/market/sectors?market=${market}`)
+
+export interface ScreenerFilters {
+  maxFromHigh?: number | null
+  minChange?: number | null
+  sector?: string | null
+}
+
+export const fetchMarketScreener = (market: MarketParamCode, filters: ScreenerFilters = {}): Promise<ScreenerResponse> => {
+  const params = new URLSearchParams({ market })
+  if (filters.maxFromHigh != null) params.set('max_from_high', String(filters.maxFromHigh))
+  if (filters.minChange != null) params.set('min_change', String(filters.minChange))
+  if (filters.sector) params.set('sector', filters.sector)
+  return apiFetch<ScreenerResponse>(`/api/v1/market/screener?${params.toString()}`)
+}

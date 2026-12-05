@@ -86,7 +86,6 @@ Algorithmic technical intelligence engine built on classical quantitative tradin
 ---
 
 ### 🇮🇩 4. Indonesian Stock Exchange (IDX / BEI) Mechanics
-- **IDX Lot Calculator**: Clean 1 lot = 100 shares notional and broker fee estimator (0.15% buy, 0.25% sell) with quick-select lot chips.
 - **Auto Rejection Limits (`PRE_2027` & `POST_2027`)**: Official ARA (`+35% / +25% / +20%`) and ARB (`7%` symmetric pre-2027 rule profile, configurable for `2027-01-01`), minimum Rp 1 price floor, and accurate Mon–Thu (`09:00–12:00` Session 1) / Fri WIB trading hours.
 - **Standardized Ticker Format**: Seamless `.JK` suffix support across all IDX counters (e.g., `BBCA.JK`, `BBRI.JK`, `TLKM.JK`, `GOTO.JK`).
 - **Live WIB Ticking Clock**: Real-time Jakarta market clock updating every second without requiring page reloads.
@@ -111,7 +110,7 @@ Algorithmic technical intelligence engine built on classical quantitative tradin
   2. `tour-search-command`: Global shortcut <kbd>Cmd+K</kbd> / <kbd>Ctrl+K</kbd> and `.JK` suffix conventions.
   3. `tour-market-summary`: 4 benchmark indices (S&P 500, Nasdaq, Dow Jones, IHSG) with mini sparklines.
   4. `tour-sector-filter`: Instant filters for exchange (**All**, **US**, **IDX**) and sector categories.
-  5. `tour-stock-grid`: Real-time stock cards, charts, lot calculators, and price alerts.
+  5. `tour-stock-grid`: Real-time stock cards, charts, and price alerts.
 
 ---
 

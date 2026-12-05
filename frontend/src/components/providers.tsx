@@ -12,12 +12,14 @@ function LiveStreamCoordinator() {
   const watchlist = useUIStore((s) => s.watchlist)
   const syncWatchlistWithCloud = useUIStore((s) => s.syncWatchlistWithCloud)
   const syncAlertsWithCloud = useUIStore((s) => s.syncAlertsWithCloud)
+  const refreshUserProfile = useUIStore((s) => s.refreshUserProfile)
 
   useEffect(() => {
     ensureClientWorkspaceId()
+    void refreshUserProfile()
     void syncWatchlistWithCloud()
     void syncAlertsWithCloud()
-  }, [syncWatchlistWithCloud, syncAlertsWithCloud])
+  }, [syncWatchlistWithCloud, syncAlertsWithCloud, refreshUserProfile])
 
   // Stream top 12 watchlist tickers globally for real-time ticks & 24/7 alert push notifications
   useLiveQuoteStream(watchlist.slice(0, 12), true)

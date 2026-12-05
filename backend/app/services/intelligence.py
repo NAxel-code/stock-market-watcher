@@ -23,12 +23,14 @@ from cachetools import TTLCache
 import httpx
 import yfinance as yf
 
+from app.services.market_universe import MarketParam, markets_for, tickers_for
+
 logger = logging.getLogger(__name__)
 
-_macro_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=4, ttl=600)
-_news_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=300)
-_calendar_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=4, ttl=1800)
-_models_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=4, ttl=600)
+_macro_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=600)
+_news_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=32, ttl=300)
+_calendar_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=1800)
+_models_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=16, ttl=600)
 
 _HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; StockPulse/1.0)"}
 
@@ -154,23 +156,87 @@ def _fetch_world_bank_cpi() -> list[dict[str, Any]]:
     return [results[k] for k in ("USA", "SGP", "IDN", "JPN") if k in results]
 
 
-def get_live_macro_data() -> dict[str, Any]:
-    """Consolidate live US Treasury Curve, MAS SORA, World Bank CPI, and FX rates."""
-    if "macro" in _macro_cache:
-        return _macro_cache["macro"]
+_CPI_COUNTRY = {"US": "USA", "SGX": "SGP", "IDX": "IDN"}
+_FX_FOR = {"US": ["DX-Y.NYB"], "SGX": ["USDSGD=X"], "IDX": ["USDIDR=X"]}
+
+
+def _fetch_fed_target_upper() -> dict[str, Any] | None:
+    """Upper bound of the Fed funds target range, published with the NY Fed's daily EFFR."""
+    url = "https://markets.newyorkfed.org/api/rates/unsecured/effr/last/1.json"
+    try:
+        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+            resp = client.get(url)
+            if resp.status_code == 200:
+                rows = resp.json().get("refRates") or []
+                if rows and rows[0].get("targetRateTo") is not None:
+                    return {"value_pct": round(float(rows[0]["targetRateTo"]), 2), "as_of": rows[0].get("effectiveDate")}
+    except Exception as exc:
+        logger.debug("NY Fed target range fetch failed: %s", exc)
+    return None
+
+
+def _central_banks(markets: tuple[str, ...], fed: dict[str, Any] | None, mas: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Policy-rate rows per market. Rows without a free live source are marked not_connected (never filled in)."""
+    rows: list[dict[str, Any]] = []
+    if "US" in markets:
+        rows.append({
+            "market": "US",
+            "bank": "Federal Reserve",
+            "indicator": "Fed funds target (upper bound)",
+            "value_pct": fed["value_pct"] if fed else None,
+            "as_of": fed["as_of"] if fed else None,
+            "source": "NY Fed (EFFR target range)",
+            "status": "connected" if fed else "not_connected",
+        })
+    if "SGX" in markets:
+        sora = mas.get("sora_pct") if mas else None
+        rows.append({
+            "market": "SGX",
+            "bank": "MAS",
+            "indicator": "SORA overnight (MAS steers the S$NEER band, not a policy rate)",
+            "value_pct": sora,
+            "as_of": mas.get("as_of") if mas else None,
+            "source": "MAS Open API",
+            "status": "connected" if sora is not None else "not_connected",
+        })
+    if "IDX" in markets:
+        rows.append({
+            "market": "IDX",
+            "bank": "Bank Indonesia",
+            "indicator": "BI-Rate",
+            "value_pct": None,
+            "as_of": None,
+            "source": None,
+            "status": "not_connected",
+        })
+    return rows
+
+
+def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
+    """Live macro scoped to a market layer: US Treasury curve, MAS SORA, World Bank CPI, central banks and FX."""
+    if market in _macro_cache:
+        return _macro_cache[market]
 
     from app.services import yahoo_finance as yf_service
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        f_treasury = pool.submit(_fetch_us_treasury_curve)
-        f_mas = pool.submit(_fetch_mas_sora)
-        f_cpi = pool.submit(_fetch_world_bank_cpi)
-        f_fx = pool.submit(yf_service.get_batch_quotes, ["USDSGD=X", "USDIDR=X", "USDJPY=X", "DX-Y.NYB"])
+    markets = markets_for(market)
+    fx_symbols = ["USDSGD=X", "USDIDR=X", "USDJPY=X", "DX-Y.NYB"] if market == "GLOBAL" else _FX_FOR[market]
 
-        treasury = f_treasury.result()
-        mas = f_mas.result()
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_treasury = pool.submit(_fetch_us_treasury_curve) if "US" in markets else None
+        f_fed = pool.submit(_fetch_fed_target_upper) if "US" in markets else None
+        f_mas = pool.submit(_fetch_mas_sora) if "SGX" in markets else None
+        f_cpi = pool.submit(_fetch_world_bank_cpi)
+        f_fx = pool.submit(yf_service.get_batch_quotes, fx_symbols)
+
+        treasury = f_treasury.result() if f_treasury else None
+        fed = f_fed.result() if f_fed else None
+        mas = f_mas.result() if f_mas else None
         cpi = f_cpi.result()
         fx_quotes = f_fx.result()
+
+    if market != "GLOBAL":
+        cpi = [c for c in cpi if c.get("country") == _CPI_COUNTRY[market]]
 
     fx_cards = [
         {
@@ -183,16 +249,18 @@ def get_live_macro_data() -> dict[str, Any]:
 
     data = {
         "as_of": datetime.now(timezone.utc).isoformat(),
+        "market": market,
         "treasury": treasury,
         "mas": mas,
         "inflation": cpi,
+        "central_banks": _central_banks(markets, fed, mas),
         "fx": fx_cards,
     }
-    _macro_cache["macro"] = data
+    _macro_cache[market] = data
     return data
 
 
-def _parse_rss_feed(url: str, default_source: str, default_tag: str) -> list[dict[str, Any]]:
+def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str = "US") -> list[dict[str, Any]]:
     """Parse an RSS 2.0 XML feed into normalized headline items."""
     items: list[dict[str, Any]] = []
     try:
@@ -237,27 +305,40 @@ def _parse_rss_feed(url: str, default_source: str, default_tag: str) -> list[dic
                     "published_at": pub_iso,
                     "published_display": pub_display,
                     "tags": list(dict.fromkeys(tags)),
+                    "market": market,
                 })
     except Exception as exc:
         logger.debug("RSS parse failed for %s: %s", url, exc)
     return items
 
 
-def get_live_news_feed(lens: str = "ALL") -> dict[str, Any]:
-    """Fetch live financial news headlines from Yahoo Finance, CNBC, and Google News RSS."""
-    cache_key = lens.upper()
+_NEWS_FEEDS: dict[str, list[tuple[str, str, str]]] = {
+    "US": [
+        ("https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,AAPL,MSFT,AMZN,^GSPC&region=US&lang=en-US", "Yahoo Finance", "MARKETS"),
+        ("https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664", "CNBC", "MARKETS"),
+    ],
+    "SGX": [
+        ("https://news.google.com/rss/search?q=(SGX+OR+%22Straits+Times+Index%22+OR+%22MAS+Singapore%22)+stocks&hl=en-SG&gl=SG&ceid=SG:en", "Google News", "MARKETS"),
+    ],
+    "IDX": [
+        ("https://news.google.com/rss/search?q=(IHSG+OR+%22Bursa+Efek+Indonesia%22+OR+%22Bank+Indonesia%22)+saham&hl=id&gl=ID&ceid=ID:id", "Google News", "MARKETS"),
+        ("https://news.google.com/rss/search?q=(IHSG+OR+%22Jakarta+Composite%22+OR+%22Bank+Indonesia%22)+stocks&hl=en-ID&gl=ID&ceid=ID:en", "Google News", "MARKETS"),
+    ],
+}
+
+
+def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dict[str, Any]:
+    """Fetch live headlines for a market layer (GLOBAL = all three), optionally narrowed by topic lens."""
+    lens = lens.upper()
+    cache_key = f"{market}:{lens}"
     if cache_key in _news_cache:
         return _news_cache[cache_key]
 
-    feeds = [
-        ("https://feeds.finance.yahoo.com/rss/2.0/headline?s=NVDA,AAPL,MSFT,AMZN,^GSPC,BBCA.JK,D05.SI&region=US&lang=en-US", "Yahoo Finance", "US"),
-        ("https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664", "CNBC", "MARKETS"),
-        ("https://news.google.com/rss/search?q=(IHSG+OR+IDX+OR+SGX+OR+Bank+Indonesia+OR+MAS+Singapore)+stock+market&hl=en-US&gl=US&ceid=US:en", "Google News", "ASIA"),
-    ]
+    feeds = [(url, src, tag, m) for m in markets_for(market) for url, src, tag in _NEWS_FEEDS[m]]
 
     all_items: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        futures = [pool.submit(_parse_rss_feed, url, src, tag) for url, src, tag in feeds]
+    with ThreadPoolExecutor(max_workers=len(feeds)) as pool:
+        futures = [pool.submit(_parse_rss_feed, url, src, tag, m) for url, src, tag, m in feeds]
         for f in futures:
             all_items.extend(f.result())
 
@@ -271,14 +352,15 @@ def get_live_news_feed(lens: str = "ALL") -> dict[str, Any]:
         seen_titles.add(key)
         unique_items.append(item)
 
-    if cache_key != "ALL":
-        filtered = [i for i in unique_items if cache_key in i["tags"] or cache_key in i["title"].upper()]
+    if lens != "ALL":
+        filtered = [i for i in unique_items if lens in i["tags"] or lens in i["title"].upper()]
     else:
         filtered = unique_items
 
     result = {
         "as_of": datetime.now(timezone.utc).isoformat(),
-        "lens": cache_key,
+        "lens": lens,
+        "market": market,
         "count": len(filtered[:30]),
         "articles": filtered[:30],
     }
@@ -290,7 +372,7 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
     """Fetch live upcoming earnings and ex-dividend dates from yfinance."""
     events: list[dict[str, Any]] = []
     today = datetime.now(ZoneInfo("Asia/Singapore")).date()
-    market = "ID" if sym.endswith(".JK") else ("SG" if sym.endswith(".SI") else "US")
+    market = "IDX" if sym.endswith(".JK") else ("SGX" if sym.endswith(".SI") else "US")
     try:
         cal = yf.Ticker(sym).calendar or {}
         if not isinstance(cal, dict):
@@ -340,10 +422,10 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
     return events
 
 
-def get_live_calendar_events() -> dict[str, Any]:
-    """Compute live Quarter Tracker and fetch upcoming corporate earnings & ex-dividend events."""
-    if "calendar" in _calendar_cache:
-        return _calendar_cache["calendar"]
+def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
+    """Quarter tracker plus upcoming earnings & ex-dividend events for a market layer's universe."""
+    if market in _calendar_cache:
+        return _calendar_cache[market]
 
     now_sgt = datetime.now(ZoneInfo("Asia/Singapore"))
     today = now_sgt.date()
@@ -358,7 +440,9 @@ def get_live_calendar_events() -> dict[str, Any]:
     day_of_q = (today - q_start).days + 1
     days_left = (q_end - today).days
 
-    watched = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "D05.SI", "BBCA.JK", "BBRI.JK"]
+    # Bound yfinance calls: 10 names for one market, 6 per market for Global.
+    per_market = 6 if market == "GLOBAL" else 10
+    watched = [t for m in markets_for(market) for t in tickers_for(m)[:per_market]]
     events: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         for res in pool.map(_fetch_ticker_calendar, watched):
@@ -375,27 +459,49 @@ def get_live_calendar_events() -> dict[str, Any]:
             "days_left": days_left,
             "progress_pct": round((day_of_q / total_days) * 100),
         },
+        "market": market,
         "events": events,
     }
-    _calendar_cache["calendar"] = data
+    _calendar_cache[market] = data
     return data
 
 
-def get_live_models_overview(base_currency: str = "USD") -> dict[str, Any]:
-    """Compute live 10-Month SMA trend signals and portfolio concentration/stress tests."""
-    cache_key = base_currency.upper()
-    if cache_key in _models_cache:
-        return _models_cache[cache_key]
-
-    from app.services import portfolio_engine
-
-    trend_universe = [
+_TREND_UNIVERSES: dict[str, list[tuple[str, str]]] = {
+    "GLOBAL": [
         ("CSPX.L", "S&P 500 UCITS (CSPX.L)"),
         ("VWRA.L", "All-World UCITS (VWRA.L)"),
         ("QQQ", "Nasdaq 100 (QQQ)"),
         ("ES3.SI", "STI ETF (ES3.SI)"),
         ("GC=F", "Gold Futures (GC=F)"),
-    ]
+    ],
+    "US": [
+        ("SPY", "S&P 500 (SPY)"),
+        ("QQQ", "Nasdaq 100 (QQQ)"),
+        ("DIA", "Dow Jones (DIA)"),
+    ],
+    "SGX": [
+        ("^STI", "Straits Times Index (^STI)"),
+        ("ES3.SI", "SPDR STI ETF (ES3.SI)"),
+        ("G3B.SI", "Nikko AM STI ETF (G3B.SI)"),
+    ],
+    "IDX": [
+        ("^JKSE", "Jakarta Composite (^JKSE)"),
+        ("^JKLQ45", "LQ45 (^JKLQ45)"),
+        ("EIDO", "iShares MSCI Indonesia (EIDO)"),
+    ],
+}
+
+
+def get_live_models_overview(base_currency: str = "USD", market: MarketParam = "GLOBAL") -> dict[str, Any]:
+    """Live 10-Month SMA trend signals for a market layer plus portfolio concentration/stress tests."""
+    currency = base_currency.upper()
+    cache_key = f"{market}:{currency}"
+    if cache_key in _models_cache:
+        return _models_cache[cache_key]
+
+    from app.services import portfolio_engine
+
+    trend_universe = _TREND_UNIVERSES[market]
 
     def _compute_10m_signal(item: tuple[str, str]) -> dict[str, Any]:
         sym, label = item
@@ -425,13 +531,13 @@ def get_live_models_overview(base_currency: str = "USD") -> dict[str, Any]:
             "signal": "UNAVAILABLE",
         }
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=len(trend_universe)) as pool:
         trend_signals = list(pool.map(_compute_10m_signal, trend_universe))
 
     # Live portfolio concentration & first-order stress tests
     analysis = portfolio_engine.analyze_portfolio(
         holdings=portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO,
-        base_currency=cache_key,
+        base_currency=currency,
     )
     sorted_holdings = sorted(analysis.holdings, key=lambda h: h.weight_percent, reverse=True)
     top3 = sorted_holdings[:3]
@@ -456,33 +562,41 @@ def get_live_models_overview(base_currency: str = "USD") -> dict[str, Any]:
     stress_tests = [
         {
             "scenario": "USD falls 5% vs base",
+            "market": "US",
             "hits": f"USD exposure ({usd_weight:.1f}%)",
             "portfolio_pct": round(-0.05 * usd_weight, 2),
             "impact_base": round(-0.05 * (usd_weight / 100.0) * total_val, 2),
         },
         {
             "scenario": "US Tech falls 20%",
+            "market": "US",
             "hits": f"US Tech holdings ({us_tech_weight:.1f}%)",
             "portfolio_pct": round(-0.20 * us_tech_weight, 2),
             "impact_base": round(-0.20 * (us_tech_weight / 100.0) * total_val, 2),
         },
         {
             "scenario": "SGX Banks fall 15%",
+            "market": "SGX",
             "hits": f"SGX Financials ({sg_bank_weight:.1f}%)",
             "portfolio_pct": round(-0.15 * sg_bank_weight, 2),
             "impact_base": round(-0.15 * (sg_bank_weight / 100.0) * total_val, 2),
         },
         {
             "scenario": "IDX Equities fall 15%",
+            "market": "IDX",
             "hits": f"IDX exposure ({idx_weight:.1f}%)",
             "portfolio_pct": round(-0.15 * idx_weight, 2),
             "impact_base": round(-0.15 * (idx_weight / 100.0) * total_val, 2),
         },
     ]
 
+    if market != "GLOBAL":
+        stress_tests = [t for t in stress_tests if t["market"] == market]
+
     result = {
         "as_of": datetime.now(timezone.utc).isoformat(),
-        "base_currency": cache_key,
+        "market": market,
+        "base_currency": currency,
         "total_value_base": analysis.total_value_base,
         "trend_signals": trend_signals,
         "concentration": {

@@ -7,14 +7,16 @@ import {
   ensureClientWorkspaceId,
   fetchAlerts,
   fetchCloudWatchlist,
+  fetchCurrentUser,
   fetchTriggeredAlerts,
   removeCloudWatchlistTicker,
   syncCloudWatchlist,
 } from '@/lib/api'
-import type { PriceAlert } from '@/types/stock'
+import type { PriceAlert, UserRole } from '@/types/stock'
 import type { DisplayCurrency } from '@/lib/currency'
 import { FALLBACK_FX_RATES } from '@/lib/currency'
 import type { Language } from '@/lib/i18n'
+import { DEFAULT_LAYER, type Layer } from '@/lib/markets'
 
 export type TimezoneMode = 'LOCAL' | 'WIB' | 'SGT' | 'EST' | 'UTC'
 export type StreamConnectionStatus = 'connecting' | 'live' | 'polling'
@@ -32,12 +34,14 @@ export interface UserProfile {
   id: string
   email?: string
   display_name?: string | null
+  role?: UserRole
 }
 
 interface UIStore {
   user: UserProfile | null
   setUser: (user: UserProfile | null) => void
   setAuthSession: (token: string | null, user: UserProfile | null) => Promise<void>
+  refreshUserProfile: () => Promise<void>
   watchlist: string[]
   addToWatchlist: (ticker: string) => Promise<void> | void
   removeFromWatchlist: (ticker: string) => Promise<void> | void
@@ -72,6 +76,8 @@ interface UIStore {
   setLanguage: (language: Language) => void
   timezoneMode: TimezoneMode
   setTimezoneMode: (mode: TimezoneMode) => void
+  lastLayer: Layer
+  setLastLayer: (layer: Layer) => void
 }
 
 export const useUIStore = create<UIStore>()(
@@ -100,6 +106,28 @@ export const useUIStore = create<UIStore>()(
         set({ user })
         if (user && token) {
           await Promise.all([get().syncWatchlistWithCloud(), get().syncAlertsWithCloud()])
+        }
+      },
+      refreshUserProfile: async () => {
+        if (typeof window === 'undefined') return
+        let token: string | null = null
+        try {
+          token = window.localStorage.getItem(AUTH_TOKEN_KEY)
+        } catch {
+          return
+        }
+        if (!token) {
+          if (get().user) set({ user: null })
+          return
+        }
+        try {
+          const me = await fetchCurrentUser()
+          set({ user: { id: me.id, email: me.email, display_name: me.display_name, role: me.role ?? 'user' } })
+        } catch (err) {
+          // Expired/invalid token: drop the session so stale admin UI never lingers.
+          if (err instanceof Error && /token|authenticat|not found/i.test(err.message)) {
+            await get().setAuthSession(null, null)
+          }
         }
       },
       watchlist: DEFAULT_WATCHLIST,
@@ -234,6 +262,8 @@ export const useUIStore = create<UIStore>()(
       setLanguage: (language) => set({ language }),
       timezoneMode: 'LOCAL',
       setTimezoneMode: (timezoneMode) => set({ timezoneMode }),
+      lastLayer: DEFAULT_LAYER,
+      setLastLayer: (lastLayer) => set({ lastLayer }),
     }),
     {
       name: 'stockpulse-ui-store',
@@ -246,7 +276,11 @@ export const useUIStore = create<UIStore>()(
         displayCurrency: state.displayCurrency,
         language: state.language,
         timezoneMode: state.timezoneMode,
+        lastLayer: state.lastLayer,
       }),
     }
   )
 )
+
+/** True only when the signed-in account's role is admin (missing role → not admin). */
+export const selectIsAdmin = (state: { user: UserProfile | null }): boolean => state.user?.role === 'admin'

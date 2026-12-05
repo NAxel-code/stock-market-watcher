@@ -13,7 +13,7 @@ describe('SpotlightTour component', () => {
   it('renders step 1 title and badge when isActive is true', () => {
     render(<SpotlightTour isActive={true} onClose={vi.fn()} />)
     expect(screen.getByText('Step 1 of 5')).toBeInTheDocument()
-    expect(screen.getByText('Real-Time Market Status (Market Ribbon)')).toBeInTheDocument()
+    expect(screen.getByText('Pick a market layer')).toBeInTheDocument()
   })
 
   it('navigates through steps when clicking Next and Back', () => {
@@ -23,7 +23,7 @@ describe('SpotlightTour component', () => {
     const nextBtn = screen.getByRole('button', { name: /Next/i })
     fireEvent.click(nextBtn)
     expect(screen.getByText('Step 2 of 5')).toBeInTheDocument()
-    expect(screen.getByText('Smart Ticker Search (Cmd+K / Ctrl+K)')).toBeInTheDocument()
+    expect(screen.getByText('Pages for this layer')).toBeInTheDocument()
 
     // Go back to step 1
     const prevBtn = screen.getByRole('button', { name: /Back/i })

@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 
+from app.core.security import require_admin
 from app.models.schemas import (
     AnalysisDeskResponse,
     BacktestResponse,
@@ -51,17 +52,17 @@ def get_history(
     return yf_service.get_history(ticker.upper(), period)
 
 
-@router.get("/{ticker}/desk", response_model=AnalysisDeskResponse)
+@router.get("/{ticker}/desk", response_model=AnalysisDeskResponse, dependencies=[Depends(require_admin)])
 def get_technical_desk(
     ticker: str,
     response: Response,
 ) -> AnalysisDeskResponse:
-    """Get institutional technical desk analysis report for ticker."""
-    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300, stale-while-revalidate=600"
+    """Get institutional technical desk analysis report for ticker (admin only)."""
+    response.headers["Cache-Control"] = "private, max-age=300"
     return yf_service.get_technical_desk(ticker.upper())
 
 
-@router.get("/{ticker}/backtest", response_model=BacktestResponse)
+@router.get("/{ticker}/backtest", response_model=BacktestResponse, dependencies=[Depends(require_admin)])
 def get_technical_desk_backtest(
     ticker: str,
     response: Response,
@@ -69,7 +70,7 @@ def get_technical_desk_backtest(
     initial_capital: float = Query(default=100_000.0, gt=0),
 ) -> BacktestResponse:
     """Run zero-lookahead walk-forward backtest of Technical Desk signals vs local benchmark."""
-    response.headers["Cache-Control"] = "public, max-age=600, s-maxage=600"
+    response.headers["Cache-Control"] = "private, max-age=600"
     return yf_service.get_technical_desk_backtest(
         ticker.upper(),
         period=period,

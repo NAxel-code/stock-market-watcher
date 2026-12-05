@@ -5,8 +5,14 @@ from app.models.schemas import (
     MarketStatusResponse,
     MarketSummaryResponse,
     MarketsOverviewResponse,
+    MoversResponse,
+    ScreenerResponse,
+    SectorsResponse,
 )
-from app.services import data_collector, intelligence, markets_screen, yahoo_finance as yf_service
+from app.services import data_collector, intelligence, market_layers, markets_screen, yahoo_finance as yf_service
+from app.services.market_universe import parse_market
+
+MARKET_QUERY = Query(default="GLOBAL", description="Market layer: GLOBAL, US, SGX, IDX")
 
 router = APIRouter(prefix="/market", tags=["market"])
 
@@ -63,35 +69,64 @@ def trigger_data_collection():
 
 
 @router.get("/macro")
-def get_macro_intelligence(response: Response):
-    """Live US Treasury Yield Curve, MAS SORA, World Bank CPI, and FX rates."""
+def get_macro_intelligence(response: Response, market: str = MARKET_QUERY):
+    """Live US Treasury Yield Curve, MAS SORA, World Bank CPI, central banks and FX, scoped to a market layer."""
     response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
-    return intelligence.get_live_macro_data()
+    return intelligence.get_live_macro_data(market=parse_market(market))
 
 
 @router.get("/news")
 def get_news_feed(
     response: Response,
-    lens: str = Query(default="ALL", description="Filter lens: ALL, US, ASIA, TECH, MACRO, MARKETS"),
+    lens: str = Query(default="ALL", description="Topic lens: ALL, TECH, MACRO, MARKETS"),
+    market: str = MARKET_QUERY,
 ):
     """Live financial headlines & source links aggregated from Yahoo Finance, CNBC, and Google News RSS."""
     response.headers["Cache-Control"] = "public, max-age=180, s-maxage=180"
-    return intelligence.get_live_news_feed(lens=lens)
+    return intelligence.get_live_news_feed(lens=lens, market=parse_market(market))
 
 
 @router.get("/calendar")
-def get_calendar_events(response: Response):
+def get_calendar_events(response: Response, market: str = MARKET_QUERY):
     """Live Quarter Tracker and upcoming corporate earnings & ex-dividend dates."""
     response.headers["Cache-Control"] = "public, max-age=600, s-maxage=600"
-    return intelligence.get_live_calendar_events()
+    return intelligence.get_live_calendar_events(market=parse_market(market))
 
 
 @router.get("/models")
 def get_models_overview(
     response: Response,
     base_currency: str = Query(default="USD", description="Base reporting currency (USD, SGD, IDR)"),
+    market: str = MARKET_QUERY,
 ):
     """Live 10-Month SMA trend signals, portfolio concentration, and first-order stress tests."""
     response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
-    return intelligence.get_live_models_overview(base_currency=base_currency)
+    return intelligence.get_live_models_overview(base_currency=base_currency, market=parse_market(market))
 
+
+
+@router.get("/movers", response_model=MoversResponse)
+def get_market_movers(response: Response, market: str = MARKET_QUERY) -> MoversResponse:
+    """Top gainers, losers and most active names in a market layer (GLOBAL = all three markets)."""
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=60"
+    return market_layers.get_movers(parse_market(market))
+
+
+@router.get("/sectors", response_model=SectorsResponse)
+def get_market_sectors(response: Response, market: str = MARKET_QUERY) -> SectorsResponse:
+    """Average daily change per sector in a market layer."""
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=60"
+    return market_layers.get_sectors(parse_market(market))
+
+
+@router.get("/screener", response_model=ScreenerResponse)
+def get_market_screener(
+    response: Response,
+    market: str = MARKET_QUERY,
+    max_from_high: float | None = Query(default=None, le=0, ge=-100, description="e.g. -20 = 20%+ below 52w high"),
+    min_change: float | None = Query(default=None, ge=-100, le=100),
+    sector: str | None = Query(default=None, max_length=40),
+) -> ScreenerResponse:
+    """Live screen over a market universe."""
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=60"
+    return market_layers.get_screener(parse_market(market), max_from_high=max_from_high, min_change=min_change, sector=sector)

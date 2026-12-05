@@ -1,0 +1,183 @@
+"""Tests for per-market layers: universes, movers, sectors, screener, and market-aware intelligence feeds."""
+
+from unittest.mock import patch
+
+import pytest
+from fastapi import HTTPException
+
+from app.models.schemas import StockQuoteResponse
+from app.services import intelligence, market_layers, market_universe
+
+
+def _quote(ticker: str, change: float, price: float = 100.0, volume: int = 1_000, from_high: float | None = -10.0,
+           cap: float | None = 1e9, sector: str | None = None) -> StockQuoteResponse:
+    return StockQuoteResponse(
+        ticker=ticker,
+        company_name=f"{ticker} Corp",
+        current_price=price,
+        previous_close=price,
+        change=0.0,
+        change_percent=change,
+        volume=volume,
+        market_cap=cap,
+        distance_from_52w_high=from_high,
+        sector=sector,
+        currency="IDR" if ticker.endswith(".JK") else "SGD" if ticker.endswith(".SI") else "USD",
+    )
+
+
+def _fake_batch(tickers: list[str]) -> list[StockQuoteResponse]:
+    # Deterministic change per ticker: spread values so ranking is well-defined.
+    return [_quote(t, change=float((i % 7) - 3), volume=(i + 1) * 100, from_high=-(i * 3.0)) for i, t in enumerate(tickers)]
+
+
+def test_parse_market_accepts_known_and_rejects_unknown() -> None:
+    assert market_universe.parse_market("idx") == "IDX"
+    assert market_universe.parse_market("Global") == "GLOBAL"
+    with pytest.raises(HTTPException) as exc:
+        market_universe.parse_market("JP")
+    assert exc.value.status_code == 400
+
+
+def test_universes_have_market_suffixes() -> None:
+    assert all(t.endswith(".JK") for t in market_universe.tickers_for("IDX"))
+    assert all(t.endswith(".SI") for t in market_universe.tickers_for("SGX"))
+    assert all("." not in t for t in market_universe.tickers_for("US"))
+    glob = market_universe.tickers_for("GLOBAL")
+    assert len(glob) == sum(len(market_universe.tickers_for(m)) for m in ("US", "SGX", "IDX"))
+    assert len(market_universe.tickers_for("SGX")) >= 10
+
+
+def test_market_of() -> None:
+    assert market_universe.market_of("BBCA.JK") == "IDX"
+    assert market_universe.market_of("D05.SI") == "SGX"
+    assert market_universe.market_of("NVDA") == "US"
+    assert market_universe.market_of("CSPX.L") is None
+
+
+def test_movers_single_market_sorted_and_scoped() -> None:
+    with patch("app.services.market_layers.yf_service.get_batch_quotes", side_effect=_fake_batch):
+        res = market_layers.get_movers("IDX")
+    assert res.market == "IDX"
+    changes = [r.change_percent for r in res.gainers]
+    assert changes == sorted(changes, reverse=True)
+    assert all(r.change_percent > 0 for r in res.gainers)
+    assert all(r.change_percent < 0 for r in res.losers)
+    assert all(r.market == "IDX" for r in res.gainers + res.losers + res.most_active)
+    volumes = [r.volume or 0 for r in res.most_active]
+    assert volumes == sorted(volumes, reverse=True)
+
+
+def test_movers_global_merges_all_markets() -> None:
+    with patch("app.services.market_layers.yf_service.get_batch_quotes", side_effect=_fake_batch):
+        res = market_layers.get_movers("GLOBAL", limit=50)
+    markets = {r.market for r in res.gainers + res.losers}
+    assert markets == {"US", "SGX", "IDX"}
+
+
+def test_sectors_average_change() -> None:
+    quotes = [_quote("BBCA.JK", 2.0), _quote("BBRI.JK", 4.0), _quote("TLKM.JK", -1.0)]
+    with patch("app.services.market_layers.yf_service.get_batch_quotes", return_value=quotes):
+        res = market_layers.get_sectors("IDX")
+    fin = next(s for s in res.sectors if s.sector == "Financials")
+    assert fin.avg_change_percent == pytest.approx(3.0)
+    assert fin.count == 2
+    assert fin.best == "BBRI.JK"
+    assert fin.by_market == {"IDX": pytest.approx(3.0)}
+
+
+def test_screener_filters() -> None:
+    quotes = [
+        _quote("NVDA", 3.0, from_high=-31.5),
+        _quote("MSFT", 1.0, from_high=-10.6),
+        _quote("TSLA", -2.0, from_high=-25.0),
+    ]
+    with patch("app.services.market_layers.yf_service.get_batch_quotes", return_value=quotes):
+        res = market_layers.get_screener("US", max_from_high=-20.0)
+        assert [r.ticker for r in res.rows] == ["NVDA", "TSLA"]
+        assert res.universe_size == len(market_universe.tickers_for("US"))
+
+        res = market_layers.get_screener("US", max_from_high=-20.0, min_change=0.0)
+        assert [r.ticker for r in res.rows] == ["NVDA"]
+
+        res = market_layers.get_screener("US", sector="Technology")
+        assert {r.ticker for r in res.rows} == {"NVDA", "MSFT"}
+
+
+def test_movers_endpoint_rejects_unknown_market(client) -> None:
+    assert client.get("/api/v1/market/movers?market=JP").status_code == 400
+
+
+def test_movers_endpoint(client) -> None:
+    with patch("app.services.market_layers.yf_service.get_batch_quotes", side_effect=_fake_batch):
+        resp = client.get("/api/v1/market/movers?market=sgx")
+    assert resp.status_code == 200
+    assert resp.json()["market"] == "SGX"
+
+
+def test_news_market_scoping() -> None:
+    intelligence._news_cache.clear()
+
+    def fake_parse(url: str, source: str, tag: str, market: str):
+        return [{
+            "title": f"{market} headline from {source}",
+            "link": "https://example.com",
+            "source": source,
+            "published_at": "2026-12-01T00:00:00+00:00",
+            "published_display": "01 Dec",
+            "tags": [tag],
+            "market": market,
+        }]
+
+    with patch("app.services.intelligence._parse_rss_feed", side_effect=fake_parse):
+        idx = intelligence.get_live_news_feed(market="IDX")
+        glob = intelligence.get_live_news_feed(market="GLOBAL")
+    assert idx["market"] == "IDX"
+    assert {a["market"] for a in idx["articles"]} == {"IDX"}
+    assert {a["market"] for a in glob["articles"]} == {"US", "SGX", "IDX"}
+
+
+def test_calendar_market_scoping() -> None:
+    intelligence._calendar_cache.clear()
+    seen: list[str] = []
+
+    def fake_cal(sym: str):
+        seen.append(sym)
+        return []
+
+    with patch("app.services.intelligence._fetch_ticker_calendar", side_effect=fake_cal):
+        intelligence.get_live_calendar_events(market="SGX")
+    assert seen and all(s.endswith(".SI") for s in seen)
+
+
+def test_macro_market_scoping() -> None:
+    intelligence._macro_cache.clear()
+    cpi = [
+        {"country": "USA", "label": "US CPI", "cpi_pct": 2.9, "period": "2025", "source": "World Bank"},
+        {"country": "IDN", "label": "Indonesia CPI", "cpi_pct": 2.3, "period": "2025", "source": "World Bank"},
+    ]
+    with (
+        patch("app.services.intelligence._fetch_us_treasury_curve", return_value={"curve": []}),
+        patch("app.services.intelligence._fetch_mas_sora", return_value={"sora_pct": 3.0}),
+        patch("app.services.intelligence._fetch_world_bank_cpi", return_value=cpi),
+        patch("app.services.intelligence._fetch_fed_target_upper", return_value=None),
+        patch("app.services.yahoo_finance.get_batch_quotes", return_value=[]),
+    ):
+        idx = intelligence.get_live_macro_data(market="IDX")
+        glob = intelligence.get_live_macro_data(market="GLOBAL")
+    assert idx["treasury"] is None and idx["mas"] is None
+    assert [c["country"] for c in idx["inflation"]] == ["IDN"]
+    assert [b["market"] for b in idx["central_banks"]] == ["IDX"]
+    bi = idx["central_banks"][0]
+    assert bi["status"] == "not_connected" and bi["value_pct"] is None
+    assert [b["market"] for b in glob["central_banks"]] == ["US", "SGX", "IDX"]
+
+
+def test_models_market_scoping() -> None:
+    intelligence._models_cache.clear()
+    with patch("app.services.intelligence.yf.Ticker", side_effect=Exception("offline")):
+        res = intelligence.get_live_models_overview(base_currency="USD", market="IDX")
+    assert res["market"] == "IDX"
+    assert {s["ticker"] for s in res["trend_signals"]} == {"^JKSE", "^JKLQ45", "EIDO"}
+    assert all(s["signal"] == "UNAVAILABLE" for s in res["trend_signals"])
+    assert [t["market"] for t in res["stress_tests"]] == ["IDX"]
