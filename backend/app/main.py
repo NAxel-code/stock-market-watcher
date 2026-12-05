@@ -23,6 +23,8 @@ from app.api.v1 import (
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging_config import setup_structured_logging
+from app.core.security import seed_admin_from_settings
+from app.db.store import store
 from app.models.schemas import HealthResponse
 from app.services.alert_worker import alert_worker_loop
 from app.services.stream_hub import quote_broadcaster_loop
@@ -45,6 +47,8 @@ async def lifespan(_app: FastAPI):
     if settings.enable_alert_worker and not is_serverless and not is_testing:
         tasks.append(asyncio.create_task(quote_broadcaster_loop(stop_event)))
         tasks.append(asyncio.create_task(alert_worker_loop(stop_event)))
+
+    seed_admin_from_settings(store)
 
     try:
         yield

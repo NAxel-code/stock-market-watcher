@@ -22,44 +22,43 @@ export interface TourStep {
 
 export const TOUR_STEPS: TourStep[] = [
   {
-    targetId: 'tour-market-status',
+    targetId: 'tour-layer-pills',
     badge: 'Step 1 of 5',
-    title: 'Real-Time Market Status (Market Ribbon)',
+    title: 'Pick a market layer',
     description:
-      'Monitor active trading hours for Indonesia (IDX: 09:00 - 16:00 WIB) and Wall Street (NYSE/NASDAQ: 21:30 - 04:00 WIB). The system counts down to open/close times and automatically refreshes data every 1 minute during live sessions.',
-    hint: '💡 A pulsating green dot indicates an active live trading session.',
+      'Global combines the US, SGX and IDX. Pick US, SGX or IDX to see one market on its own. Every page (news, screener, calendar, macro, portfolio, watchlist) follows the layer you choose.',
+    hint: '💡 Your last layer is remembered, so the homepage opens where you left off.',
+  },
+  {
+    targetId: 'tour-page-tabs',
+    badge: 'Step 2 of 5',
+    title: 'Pages for this layer',
+    description:
+      'Overview, Movers, Sectors, Screener, Map, Calendar, News, Macro, Models, Portfolio and Watchlist. Switching layer keeps you on the same page.',
+    hint: '💡 The address bar shows the layer and page, so links can be shared.',
+  },
+  {
+    targetId: 'tour-market-status',
+    badge: 'Step 3 of 5',
+    title: 'Session status',
+    description:
+      'Shows whether each exchange is open, using its own local hours: NYSE/Nasdaq (New York), SGX (Singapore) and IDX (Jakarta), including lunch breaks.',
+    hint: '💡 A green dot means the session is live.',
   },
   {
     targetId: 'tour-search-command',
-    badge: 'Step 2 of 5',
-    title: 'Smart Ticker Search (Cmd+K / Ctrl+K)',
-    description:
-      'Press Cmd+K (Mac) or Ctrl+K (Windows) on any page to open the instant Command Palette. Simply type a ticker symbol or company name.',
-    hint: '💡 For Indonesian stocks (IDX), append .JK (e.g., BBCA.JK, BBRI.JK, GOTO.JK). For US stocks, use standard symbols (AAPL, NVDA).',
+    badge: 'Step 4 of 5',
+    title: 'Ticker search (Ctrl+K / Cmd+K)',
+    description: 'Open the command palette from any page and type a ticker or company name.',
+    hint: '💡 IDX tickers end in .JK (BBCA.JK), SGX tickers end in .SI (D05.SI), US tickers have no suffix (AAPL).',
   },
   {
     targetId: 'tour-market-summary',
-    badge: 'Step 3 of 5',
-    title: 'Major Indices & Sparklines',
-    description:
-      'Get an instant pulse on global markets: S&P 500, Nasdaq, Dow Jones, and IHSG (Jakarta Composite Index) complete with intraday sparklines and percentage changes.',
-    hint: '💡 Green (+%) indicates market gains, while red (-%) indicates a pullback.',
-  },
-  {
-    targetId: 'tour-sector-filter',
-    badge: 'Step 4 of 5',
-    title: 'Sector & Exchange Filtering',
-    description:
-      'Filter your watchlist with a single click: view Indonesian stocks (IDX), US equities, or industry sectors (Technology, Financials, Healthcare, Energy, etc.).',
-    hint: "💡 The 'Reset to Default' button restores your watchlist to 32 featured bluechips.",
-  },
-  {
-    targetId: 'tour-stock-grid',
     badge: 'Step 5 of 5',
-    title: 'Interactive Stock Cards & Deep Analytics',
+    title: 'Market summary',
     description:
-      'Each card shows live prices (USD / IDR), 7-day sparklines, and watchlist bookmarking. Click any card to open full analytics: 1D-1Y Recharts, 52-Week Range Bar, IDX Lot Calculator (1 Lot = 100 shares), and Price Alerts.',
-    hint: '💡 Your watchlist is stored automatically and privately in your browser with zero registration required.',
+      'The benchmark index for each market, with the day’s biggest moves. On Global you see all three markets side by side.',
+    hint: '💡 Click a market card to open that layer.',
   },
 ]
 

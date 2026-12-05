@@ -1,0 +1,88 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+
+const push = vi.fn()
+let nextParam: string | null = null
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push }),
+  useSearchParams: () => ({ get: (k: string) => (k === 'next' ? nextParam : null) }),
+}))
+
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    loginAccount: vi.fn(),
+    loginAdminAccount: vi.fn(),
+    registerAccount: vi.fn(),
+  }
+})
+
+import { loginAccount, loginAdminAccount, registerAccount } from '@/lib/api'
+import { useUIStore } from '@/stores/useUIStore'
+import { LoginForm } from './LoginForm'
+
+const adminRes = {
+  access_token: 'tok-admin',
+  token_type: 'bearer',
+  user: { id: 'a1', email: 'admin@x.test', display_name: 'Admin', created_at: 'now', role: 'admin' as const },
+}
+
+function fill(email: string, password: string) {
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } })
+}
+
+describe('LoginForm', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    nextParam = null
+    useUIStore.setState({ user: null, language: 'en' })
+  })
+
+  it('admin variant has no register tab and calls the admin endpoint', async () => {
+    vi.mocked(loginAdminAccount).mockResolvedValue(adminRes)
+    render(<LoginForm variant="admin" />)
+    expect(screen.queryByRole('tab', { name: 'Create account' })).toBeNull()
+
+    fill('admin@x.test', 'correct-horse-battery')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+
+    await waitFor(() => expect(loginAdminAccount).toHaveBeenCalledWith({ email: 'admin@x.test', password: 'correct-horse-battery' }))
+    expect(loginAccount).not.toHaveBeenCalled()
+    await waitFor(() => expect(useUIStore.getState().user?.role).toBe('admin'))
+  })
+
+  it('redirects to a safe next path and ignores external ones', async () => {
+    vi.mocked(loginAccount).mockResolvedValue({ ...adminRes, user: { ...adminRes.user, role: 'user' } })
+    nextParam = '//evil.com'
+    render(<LoginForm variant="user" />)
+    fill('u@x.test', 'secret123')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/'))
+  })
+
+  it('validates email and password length before calling the API', async () => {
+    render(<LoginForm variant="user" />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Create account' }))
+    fill('not-an-email', '123')
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('valid email')
+    expect(registerAccount).not.toHaveBeenCalled()
+
+    fill('u@x.test', '123')
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('at least 6')
+    expect(registerAccount).not.toHaveBeenCalled()
+  })
+
+  it('shows the API error when the admin login is refused', async () => {
+    vi.mocked(loginAdminAccount).mockRejectedValue(new Error('This account does not have admin access'))
+    render(<LoginForm variant="admin" />)
+    fill('u@x.test', 'secret123')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('admin access')
+    expect(useUIStore.getState().user).toBeNull()
+  })
+})

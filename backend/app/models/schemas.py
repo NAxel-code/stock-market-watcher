@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -466,6 +468,7 @@ class AuthUserProfile(BaseModel):
     email: str
     display_name: str | None = None
     created_at: str
+    role: Literal["user", "admin"] = "user"
 
 
 class AuthTokenResponse(BaseModel):
@@ -489,3 +492,52 @@ class PortfolioHoldingsReplaceRequest(BaseModel):
 
 
 
+
+
+# ==========================================================
+# Market layers (GLOBAL · US · SGX · IDX)
+# ==========================================================
+class LayerStockRow(BaseModel):
+    ticker: str
+    name: str
+    market: Literal["US", "SGX", "IDX"]
+    sector: str
+    currency: str
+    price: float
+    change_percent: float
+    volume: int | None = None
+    market_cap: float | None = None
+    distance_from_52w_high: float | None = None
+    fifty_two_week_position: float | None = None
+
+
+class MoversResponse(BaseModel):
+    market: Literal["GLOBAL", "US", "SGX", "IDX"]
+    as_of: str
+    universe_size: int
+    gainers: list[LayerStockRow]
+    losers: list[LayerStockRow]
+    most_active: list[LayerStockRow]
+
+
+class SectorRow(BaseModel):
+    sector: str
+    avg_change_percent: float
+    count: int
+    best: str | None = None
+    worst: str | None = None
+    by_market: dict[str, float] = Field(default_factory=dict)
+
+
+class SectorsResponse(BaseModel):
+    market: Literal["GLOBAL", "US", "SGX", "IDX"]
+    as_of: str
+    sectors: list[SectorRow]
+
+
+class ScreenerResponse(BaseModel):
+    market: Literal["GLOBAL", "US", "SGX", "IDX"]
+    as_of: str
+    universe_size: int
+    filters: dict[str, float | str | None]
+    rows: list[LayerStockRow]

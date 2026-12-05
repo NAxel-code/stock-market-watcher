@@ -109,7 +109,6 @@ Sistem intelijen teknikal kuantitatif berdasarkan metodologi trading institusion
 ---
 
 ### 🇮🇩 4. Mekanika Khusus Pasar Indonesia (Bursa Efek Indonesia / IDX)
-- **Kalkulator Lot BEI**: Simulasi transaksi saham presisi standar 1 lot = 100 lembar saham dengan opsi Beli/Jual, chip cepat (1, 5, 10, 50, 100 lot), estimasi fee broker (0.15% beli, 0.25% jual), levy bursa, dan PPh final.
 - **Batas Auto Rejection Simetris (ARA & ARB)**: Kalkulasi batas kenaikan tertinggi (*Auto Rejection Atas*) dan penurunan terendah (*Auto Rejection Bawah*) berdasarkan fraksi harga resmi BEI.
 - **Format Ticker Terstandarisasi**: Dukungan mulus suffix `.JK` untuk semua emiten BEI (misal: `BBCA.JK`, `BBRI.JK`, `TLKM.JK`, `GOTO.JK`).
 - **Live WIB Ticking Clock**: Jam pasar real-time Jakarta berdetik setiap detik tanpa perlu refresh halaman.
@@ -117,7 +116,6 @@ Sistem intelijen teknikal kuantitatif berdasarkan metodologi trading institusion
 ---
 
 ### 🔬 5. Quantitative Finance & Algorithmic Execution Suite
-- **Almgren-Chriss (2000) Optimal Execution Simulator**: Memodelkan dampak pasar non-linear ($I \propto \sigma \sqrt{\text{Order} / \text{ADV}}$) dan Biaya Riil Eksekusi (TCO) di dalam Kalkulator Lot BEI. Menyediakan profil urgensi interaktif (**Aggressive**, **Balanced**, **Passive TWAP**), analisis rasio partisipasi, dan jadwal eksekusi 4-tahap terencana.
 - **Kalman Filter Dynamic Beta & Drift**: Menggantikan regresi CAPM statis dengan *State-Space 1D Kalman Filter* untuk mengestimasi koefisien beta dinamis ($\beta_t$), indeks pemisahan pasar ($1 - R^2$), dan status *drift* (`BETA_EXPANDING`, `BETA_DEFENSIVE`, `STABLE`).
 - **Marchenko-Pastur Random Matrix Theory (RMT) Correlation Denoising**: Menghilangkan *noise* sampel empiris dari matriks korelasi portofolio dengan menyaring nilai eigen di bawah batas atas teoritis Marchenko-Pastur ($\lambda_+ = \sigma^2(1 + \sqrt{N/T})^2$).
 - **Matriks Heatmap Korelasi Portofolio Interaktif**: Matriks korelasi langsung pada halaman Watchlist dengan toggle 1-klik antara tampilan Denoised (RMT) dan Empiris Mentah, penghitung diagnostik spektral, serta inspeksi hover sel.
@@ -132,7 +130,7 @@ Sistem intelijen teknikal kuantitatif berdasarkan metodologi trading institusion
   2. `tour-search-command`: Shortcut <kbd>Cmd+K</kbd> / <kbd>Ctrl+K</kbd> dan format suffix `.JK`.
   3. `tour-market-summary`: 4 indeks pasar utama (S&P 500, Nasdaq, Dow Jones, IHSG) & mini sparklines.
   4. `tour-sector-filter`: Filter instan bursa (US / IDX) dan sektor industri.
-  5. `tour-stock-grid`: Kartu saham real-time, link chart, kalkulator lot, dan alert harga.
+  5. `tour-stock-grid`: Kartu saham real-time, link chart, dan alert harga.
 
 ---
 
