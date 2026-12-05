@@ -11,7 +11,7 @@ const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
   title: 'StockPulse — Real-Time Equity & Quant Intelligence Terminal',
-  description: 'Institutional-grade real-time market telemetry, Almgren-Chriss execution simulator, and RMT portfolio analytics for US & Indonesian (IDX) equities.',
+  description: 'Stock watcher for US, Singapore (SGX) and Indonesian (IDX) equities: per-market news, screener, calendar, macro and portfolio analytics.',
   icons: {
     icon: [
       { url: '/favicon.svg', type: 'image/svg+xml' },

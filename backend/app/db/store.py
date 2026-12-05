@@ -60,7 +60,8 @@ class PersistenceStore:
                     email TEXT UNIQUE NOT NULL,
                     password_hash TEXT NOT NULL,
                     display_name TEXT,
-                    created_at TEXT NOT NULL
+                    created_at TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'user'
                 );
 
                 CREATE TABLE IF NOT EXISTS watchlists (
@@ -108,12 +109,21 @@ class PersistenceStore:
                 CREATE INDEX IF NOT EXISTS idx_alerts_active ON price_alerts(is_active);
                 """
             )
+            user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+            if "role" not in user_columns:
+                conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
             conn.commit()
 
     # ==========================================================
     # Users & Authentication
     # ==========================================================
-    def create_user(self, email: str, password_hash: str, display_name: str | None = None) -> dict[str, Any]:
+    def create_user(
+        self,
+        email: str,
+        password_hash: str,
+        display_name: str | None = None,
+        role: str = "user",
+    ) -> dict[str, Any]:
         norm_email = email.strip().lower()
         user_id = str(uuid.uuid4())
         created_at = datetime.now(UTC).isoformat()
@@ -121,8 +131,8 @@ class PersistenceStore:
 
         with self._lock, self._connect() as conn:
             conn.execute(
-                "INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)",
-                (user_id, norm_email, password_hash, name, created_at),
+                "INSERT INTO users (id, email, password_hash, display_name, created_at, role) VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, norm_email, password_hash, name, created_at, role),
             )
             conn.commit()
 
@@ -131,13 +141,14 @@ class PersistenceStore:
             "email": norm_email,
             "display_name": name,
             "created_at": created_at,
+            "role": role,
         }
 
     def get_user_by_email(self, email: str) -> dict[str, Any] | None:
         norm_email = email.strip().lower()
         with self._lock, self._connect() as conn:
             row = conn.execute(
-                "SELECT id, email, password_hash, display_name, created_at FROM users WHERE email = ?",
+                "SELECT id, email, password_hash, display_name, created_at, role FROM users WHERE email = ?",
                 (norm_email,),
             ).fetchone()
             return dict(row) if row else None
@@ -145,10 +156,28 @@ class PersistenceStore:
     def get_user_by_id(self, user_id: str) -> dict[str, Any] | None:
         with self._lock, self._connect() as conn:
             row = conn.execute(
-                "SELECT id, email, display_name, created_at FROM users WHERE id = ?",
+                "SELECT id, email, display_name, created_at, role FROM users WHERE id = ?",
                 (user_id,),
             ).fetchone()
             return dict(row) if row else None
+
+    def set_user_role(self, user_id: str, role: str) -> None:
+        with self._lock, self._connect() as conn:
+            conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+            conn.commit()
+
+    def ensure_admin(self, email: str, password_hash: str) -> dict[str, Any]:
+        """Create the admin account, or promote it and reset its password to the configured one."""
+        existing = self.get_user_by_email(email)
+        if existing is None:
+            return self.create_user(email, password_hash, display_name="Admin", role="admin")
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE users SET role = 'admin', password_hash = ? WHERE id = ?",
+                (password_hash, existing["id"]),
+            )
+            conn.commit()
+        return {**existing, "role": "admin", "password_hash": password_hash}
 
     def migrate_workspace_to_user(self, workspace_id: str | None, user_id: str) -> None:
         """Merge guest workspace data (watchlist, holdings, alerts, paper account) into authenticated user account."""

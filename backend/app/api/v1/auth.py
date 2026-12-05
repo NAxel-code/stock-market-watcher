@@ -37,34 +37,45 @@ def register(payload: AuthRegisterRequest) -> AuthTokenResponse:
     if payload.workspace_id:
         store.migrate_workspace_to_user(payload.workspace_id, user["id"])
 
-    token = create_access_token(user_id=user["id"], email=user["email"])
-    return AuthTokenResponse(
-        access_token=token,
-        user=AuthUserProfile(**user),
-    )
+    return _issue_token(user)
 
 
-@router.post("/login", response_model=AuthTokenResponse)
-def login(payload: AuthLoginRequest) -> AuthTokenResponse:
-    """Authenticate an existing account and sync workspace state."""
-    user = store.get_user_by_email(payload.email)
-    if not user or not verify_password(payload.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-
-    if payload.workspace_id:
-        store.migrate_workspace_to_user(payload.workspace_id, user["id"])
-
-    token = create_access_token(user_id=user["id"], email=user["email"])
+def _issue_token(user: dict) -> AuthTokenResponse:
+    role = user.get("role") or "user"
+    token = create_access_token(user_id=user["id"], email=user["email"], role=role)
     profile = {
         "id": user["id"],
         "email": user["email"],
         "display_name": user["display_name"],
         "created_at": user["created_at"],
+        "role": role,
     }
-    return AuthTokenResponse(
-        access_token=token,
-        user=AuthUserProfile(**profile),
-    )
+    return AuthTokenResponse(access_token=token, user=AuthUserProfile(**profile))
+
+
+def _authenticate(payload: AuthLoginRequest) -> dict:
+    user = store.get_user_by_email(payload.email)
+    if not user or not verify_password(payload.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    return user
+
+
+@router.post("/login", response_model=AuthTokenResponse)
+def login(payload: AuthLoginRequest) -> AuthTokenResponse:
+    """Authenticate an existing account and sync workspace state."""
+    user = _authenticate(payload)
+    if payload.workspace_id:
+        store.migrate_workspace_to_user(payload.workspace_id, user["id"])
+    return _issue_token(user)
+
+
+@router.post("/admin/login", response_model=AuthTokenResponse)
+def admin_login(payload: AuthLoginRequest) -> AuthTokenResponse:
+    """Authenticate an admin account. Non-admin accounts are refused."""
+    user = _authenticate(payload)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="This account does not have admin access")
+    return _issue_token(user)
 
 
 @router.get("/me", response_model=AuthUserProfile)

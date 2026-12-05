@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_service_role_key: str = ""
     jwt_secret_key: str = ""
+    admin_email: str = ""
+    admin_password: str = ""
     database_path: str = ""
     enable_alert_worker: bool = True
     alert_eval_interval_s: int = 15

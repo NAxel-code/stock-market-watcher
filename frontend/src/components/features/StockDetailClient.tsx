@@ -3,10 +3,9 @@
 import { useState } from 'react'
 import { useStockData } from '@/hooks/useStockData'
 import { useStockHistory } from '@/hooks/useStockHistory'
-import { useUIStore } from '@/stores/useUIStore'
+import { selectIsAdmin, useUIStore } from '@/stores/useUIStore'
 import { PriceChart } from '@/components/features/PriceChart'
 import { FiftyTwoWeekRangeBar } from '@/components/features/FiftyTwoWeekRangeBar'
-import { IdxLotCalculator } from '@/components/features/IdxLotCalculator'
 import { PriceAlertDialog } from '@/components/features/PriceAlertDialog'
 import { MultiHorizonReturns } from '@/components/features/MultiHorizonReturns'
 import { AnalysisDeskTab } from '@/components/features/AnalysisDeskTab'
@@ -14,12 +13,15 @@ import { Button } from '@/components/ui/button'
 import { formatCurrency, formatPercent, formatMarketCap, formatVolume, isIdxTicker, getStockCurrency } from '@/lib/formatters'
 import { convertCurrency, formatConvertedPrice } from '@/lib/currency'
 import { cn } from '@/lib/utils'
-import { TrendingUp, TrendingDown, Plus, Minus, ShieldAlert, Compass, BarChart2, Calculator } from 'lucide-react'
+import { TrendingUp, TrendingDown, Plus, Minus, ShieldAlert, Compass, BarChart2 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 
 export function StockDetailClient({ ticker }: { ticker: string }) {
-  const [activeTab, setActiveTab] = useState<'desk' | 'chart' | 'calculator'>('desk')
+  const [selectedTab, setActiveTab] = useState<'desk' | 'chart' | null>(null)
+  const isAdmin = useUIStore(selectIsAdmin)
+  // Technical Desk is admin-only: non-admins always land on (and stay on) the chart.
+  const activeTab = isAdmin ? selectedTab ?? 'desk' : 'chart'
   const { data: quote, isLoading, error } = useStockData(ticker)
   const { data: history1y } = useStockHistory(ticker, '1y')
   const { isInWatchlist, addToWatchlist, removeFromWatchlist, displayCurrency, fxRates, language } = useUIStore()
@@ -274,18 +276,20 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-1 p-1 bg-[#0f0f12] rounded-md border border-[#222226] w-fit max-w-full overflow-x-auto scrollbar-none">
-        <button
-          onClick={() => setActiveTab('desk')}
-          className={cn(
-            'flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono font-bold tracking-wider uppercase transition-all cursor-pointer',
-            activeTab === 'desk'
-              ? 'bg-[#f4f4f5] text-[#09090b]'
-              : 'text-[#71717a] hover:text-[#f4f4f5]'
-          )}
-        >
-          <Compass className="h-3.5 w-3.5" />
-          <span>Technical Desk</span>
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => setActiveTab('desk')}
+            className={cn(
+              'flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono font-bold tracking-wider uppercase transition-all cursor-pointer',
+              activeTab === 'desk'
+                ? 'bg-[#f4f4f5] text-[#09090b]'
+                : 'text-[#71717a] hover:text-[#f4f4f5]'
+            )}
+          >
+            <Compass className="h-3.5 w-3.5" />
+            <span>Technical Desk</span>
+          </button>
+        )}
         <button
           onClick={() => setActiveTab('chart')}
           className={cn(
@@ -298,24 +302,10 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           <BarChart2 className="h-3.5 w-3.5" />
           <span>Interactive Chart</span>
         </button>
-        {isIdx && (
-          <button
-            onClick={() => setActiveTab('calculator')}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-mono font-bold tracking-wider uppercase transition-all cursor-pointer',
-              activeTab === 'calculator'
-                ? 'bg-[#f4f4f5] text-[#09090b]'
-                : 'text-[#71717a] hover:text-[#f4f4f5]'
-            )}
-          >
-            <Calculator className="h-3.5 w-3.5" />
-            <span>IDX Lot Calculator</span>
-          </button>
-        )}
       </div>
 
       {/* Tab Content: Technical Desk */}
-      {activeTab === 'desk' && (
+      {activeTab === 'desk' && isAdmin && (
         <AnalysisDeskTab ticker={ticker} />
       )}
 
@@ -361,14 +351,6 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
         </div>
       )}
 
-      {/* Tab Content: IDX Lot Calculator */}
-      {activeTab === 'calculator' && isIdx && (
-        <IdxLotCalculator
-          currentPrice={quote.current_price}
-          ticker={quote.ticker}
-          volume={quote.volume}
-        />
-      )}
 
       {/* Financials Quarterly Table from Page 4 */}
       <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 font-mono">
