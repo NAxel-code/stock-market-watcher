@@ -161,6 +161,7 @@ def test_macro_market_scoping() -> None:
         patch("app.services.intelligence._fetch_mas_sora", return_value={"sora_pct": 3.0}),
         patch("app.services.intelligence._fetch_world_bank_cpi", return_value=cpi),
         patch("app.services.intelligence._fetch_fed_target_upper", return_value=None),
+        patch("app.services.intelligence._fetch_bi_rate", return_value=None),
         patch("app.services.yahoo_finance.get_batch_quotes", return_value=[]),
     ):
         idx = intelligence.get_live_macro_data(market="IDX")

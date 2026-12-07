@@ -27,6 +27,7 @@ def test_market_macro_endpoint(client) -> None:
         patch("app.services.intelligence._fetch_mas_sora", return_value=mock_mas),
         patch("app.services.intelligence._fetch_world_bank_cpi", return_value=mock_cpi),
         patch("app.services.intelligence._fetch_fed_target_upper", return_value={"value_pct": 3.75, "as_of": "2026-12-01"}),
+        patch("app.services.intelligence._fetch_bi_rate", return_value=None),
         patch("app.services.yahoo_finance.get_batch_quotes", return_value=[]),
     ):
         resp = client.get("/api/v1/market/macro")

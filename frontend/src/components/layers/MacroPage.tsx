@@ -132,12 +132,17 @@ export function MacroPage({ layer }: { layer: Layer }) {
                         </td>
                         <td className="py-2.5 pr-3 text-[#a1a1aa]">{b.indicator}</td>
                         <td className="py-2.5 pr-3 text-right font-mono tabular-nums">
-                          {b.status === 'connected' && b.value_pct !== null ? (
+                          {b.status !== 'not_connected' && b.value_pct !== null ? (
                             <span className="text-[#f4f4f5]" title={[b.source, b.as_of].filter(Boolean).join(' · ')}>
                               {b.value_pct.toFixed(2)}%
+                              {b.status === 'manual' && (
+                                <span className="block text-[10px] text-[#71717a]">
+                                  {isId ? 'input manual' : 'entered by hand'} · {b.as_of}
+                                </span>
+                              )}
                             </span>
                           ) : (
-                            <NotConnected />
+                            <NotConnected note={b.reason ?? undefined} />
                           )}
                         </td>
                         <td className="max-w-[420px] py-2.5 text-[#a1a1aa]">{WHY_IT_MATTERS[b.market][language]}</td>

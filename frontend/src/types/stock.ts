@@ -411,7 +411,8 @@ export interface CentralBankRow {
   value_pct: number | null
   as_of: string | null
   source: string | null
-  status: 'connected' | 'not_connected'
+  status: 'connected' | 'manual' | 'not_connected'
+  reason?: string | null
 }
 
 export interface MacroIntelligenceResponse {
