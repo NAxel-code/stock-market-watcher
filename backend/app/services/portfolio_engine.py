@@ -22,7 +22,7 @@ from app.models.schemas import (
     PortfolioHoldingItem,
     PortfolioRiskMetrics,
 )
-from app.services import data_collector
+from app.services import data_collector, registry
 from app.services import yahoo_finance as yf_service
 
 logger = logging.getLogger(__name__)
@@ -208,6 +208,12 @@ def _risk_and_benchmarks(weights: dict[str, float]) -> tuple[dict, dict]:
     return risk, bench
 
 
+def _is_single_stock(h: PortfolioHoldingItem) -> bool:
+    """B5: concentration caps are for single stocks; funds and indexes are already diversified."""
+    inst = registry.get(h.ticker)
+    return inst.type == "stock" if inst is not None else h.asset_type.upper() == "EQUITY"
+
+
 def analyze_portfolio(
     holdings: list[PortfolioHoldingItem],
     base_currency: str = "USD",
@@ -301,11 +307,12 @@ def analyze_portfolio(
         weight = (p.current_value_base / total_value_base * 100.0) if total_value_base > 0 else 0.0
         p.weight_percent = round(weight, 2)
 
-        if weight > 8.0:
+        single_stock = _is_single_stock(p.holding)
+        if single_stock and weight > 8.0:
             p.is_above_8pct_cap = True
             position_warnings.append(f"{p.holding.ticker} weight {weight:.1f}% exceeds 8% concentration cap")
 
-        if weight > 12.0:
+        if single_stock and weight > 12.0:
             p.is_above_12pct_trim = True
             position_warnings.append(f"{p.holding.ticker} weight {weight:.1f}% EXCEEDS 12% TRIM CAP - rebalance needed")
 

@@ -61,3 +61,12 @@ def test_missing_history_leaves_risk_empty() -> None:
     res = _analyze([_holding("AAA", 10, 100)], {})
     assert res.risk.portfolio_beta is None and res.risk.annualized_volatility is None
     assert res.risk.sharpe_ratio is None and res.benchmark_comparison["sti_1y_return_pct"] is None
+
+
+def test_caps_apply_to_single_stocks_only() -> None:
+    res = _analyze([_holding("AAA", 10, 100), _holding("VWRA.L", 90, 100, asset_type="ETF")], {})
+    by = {p.holding.ticker: p for p in res.holdings}
+    assert by["VWRA.L"].weight_percent == 90.0
+    assert not by["VWRA.L"].is_above_8pct_cap and not by["VWRA.L"].is_above_12pct_trim
+    assert by["AAA"].is_above_8pct_cap
+    assert all("VWRA.L" not in w for w in res.risk.position_cap_warnings)
