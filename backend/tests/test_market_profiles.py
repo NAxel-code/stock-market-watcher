@@ -80,6 +80,10 @@ def test_markets_endpoints(client: TestClient) -> None:
     for m in body["markets"]:
         assert m["timezone"] and m["settlement"]["cycle"] and m["price_limits"]
         assert m["today"]["date"] == "2026-12-11"
+    benchmarks = {m["code"]: m["benchmark"] for m in body["markets"]}
+    assert benchmarks["US"] == {"ticker": "^GSPC", "name": "S&P 500"}
+    assert benchmarks["SGX"]["ticker"] == "^STI" and benchmarks["IDX"]["ticker"] == "^JKSE"
+    assert benchmarks["LSE"] is None  # no benchmark recorded: the browser shows none rather than guessing
 
     sgx = client.get("/api/v1/markets/sgx", params={"date": "2027-02-08"}).json()
     assert sgx["today"]["is_trading_day"] is False

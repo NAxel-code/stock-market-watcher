@@ -93,6 +93,8 @@ export interface MarketProfile {
   code: 'US' | 'SGX' | 'IDX' | 'LSE'
   name: string
   timezone: string
+  /** The market's benchmark index from the registry; null when none is recorded (LSE). */
+  benchmark: { ticker: string; name: string } | null
   today: TradingDay
   next_7_days: TradingDay[]
 }

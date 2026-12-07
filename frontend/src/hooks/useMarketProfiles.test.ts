@@ -6,6 +6,7 @@ const sgx: MarketProfile = {
   code: 'SGX',
   name: 'Singapore Exchange',
   timezone: 'Asia/Singapore',
+  benchmark: { ticker: '^STI', name: 'Straits Times Index' },
   today: {
     date: '2026-12-08', is_trading_day: true, holiday: null, early_close: false,
     sessions: [{ name: 'day', start_local: '09:00', end_local: '17:00', start_sgt: '2026-12-08T09:00:00+08:00', end_sgt: '2026-12-08T17:00:00+08:00' }],

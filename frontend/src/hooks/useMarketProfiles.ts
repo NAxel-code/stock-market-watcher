@@ -7,7 +7,7 @@ import type { MarketProfile } from '@/types/stock'
 const OPEN_REFRESH_MS = 60_000
 const CLOSED_REFRESH_MS = 15 * 60_000
 
-function useMarketProfiles(): MarketProfile[] | null {
+export function useMarketProfiles(): MarketProfile[] | null {
   const { data } = useQuery({
     queryKey: ['markets', 'profiles'],
     queryFn: fetchMarketProfiles,

@@ -37,8 +37,6 @@ export interface MarketMeta {
   timeZone: string
   tzLabel: string
   currency: 'USD' | 'SGD' | 'IDR'
-  index: string
-  indexName: string
 }
 
 export const MARKET_META: Record<Market, MarketMeta> = {
@@ -48,8 +46,6 @@ export const MARKET_META: Record<Market, MarketMeta> = {
     timeZone: 'America/New_York',
     tzLabel: 'ET',
     currency: 'USD',
-    index: '^GSPC',
-    indexName: 'S&P 500',
   },
   SGX: {
     name: { en: 'Singapore', id: 'Singapura' },
@@ -57,8 +53,6 @@ export const MARKET_META: Record<Market, MarketMeta> = {
     timeZone: 'Asia/Singapore',
     tzLabel: 'SGT',
     currency: 'SGD',
-    index: '^STI',
-    indexName: 'Straits Times Index',
   },
   IDX: {
     name: { en: 'Indonesia', id: 'Indonesia' },
@@ -66,8 +60,6 @@ export const MARKET_META: Record<Market, MarketMeta> = {
     timeZone: 'Asia/Jakarta',
     tzLabel: 'WIB',
     currency: 'IDR',
-    index: '^JKSE',
-    indexName: 'Jakarta Composite',
   },
 }
 

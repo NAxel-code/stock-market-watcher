@@ -20,23 +20,33 @@ import {
   type Market,
 } from '@/lib/markets'
 import type { StockQuote } from '@/types/stock'
+import { useMarketProfiles } from '@/hooks/useMarketProfiles'
 import { useUIStore } from '@/stores/useUIStore'
 
+/** S3: each market's benchmark index comes from the API's market profile, not a ticker typed in here. */
+function useBenchmarks(markets: readonly Market[]) {
+  const profiles = useMarketProfiles()
+  return markets.map((m) => profiles?.find((p) => p.code === m)?.benchmark ?? null)
+}
+
 function useIndexQuotes(markets: readonly Market[]) {
+  const tickers = useBenchmarks(markets).flatMap((b) => (b ? [b.ticker] : []))
   return useQuery({
-    queryKey: ['layer-index-quotes', markets.join(',')],
-    queryFn: () => fetchBatchQuotes(markets.map((m) => MARKET_META[m].index)),
+    queryKey: ['layer-index-quotes', tickers.join(',')],
+    queryFn: () => fetchBatchQuotes(tickers),
     staleTime: 60_000,
     refetchInterval: 60_000,
+    enabled: tickers.length > 0,
   })
 }
 
 function IndexFigure({ quote, market }: { quote?: StockQuote; market: Market }) {
   const meta = MARKET_META[market]
+  const [benchmark] = useBenchmarks([market])
   return (
     <div>
       <div className="text-xs text-[#71717a]">
-        {meta.indexName} · {meta.currency}
+        {benchmark?.name ?? '—'} · {meta.currency}
       </div>
       <div className="mt-1 flex items-baseline gap-3">
         <span className="text-2xl font-semibold tabular-nums text-[#f4f4f5]">
@@ -91,6 +101,7 @@ function GlobalOverview() {
   const watchlist = useUIStore((s) => s.watchlist)
   const isId = language === 'id'
   const indices = useIndexQuotes(MARKETS)
+  const benchmarks = useBenchmarks(MARKETS)
   const movers = useMovers('global')
   const watched = watchlist.filter((t) => getTickerMarket(t) !== null).slice(0, 18)
   const watchQuotes = useQuery({
@@ -110,8 +121,8 @@ function GlobalOverview() {
       />
 
       <div id="tour-market-summary" className="grid gap-3 md:grid-cols-3">
-        {MARKETS.map((m) => {
-          const quote = indices.data?.find((q) => q.ticker.toUpperCase() === MARKET_META[m].index)
+        {MARKETS.map((m, i) => {
+          const quote = indices.data?.find((q) => q.ticker.toUpperCase() === benchmarks[i]?.ticker)
           return (
             <Link
               key={m}
