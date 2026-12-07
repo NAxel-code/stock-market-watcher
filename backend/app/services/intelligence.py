@@ -317,6 +317,15 @@ def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     return data
 
 
+def _strip_publisher(title: str, source: str) -> str:
+    """P10: feeds such as Google News end each title with " - Publisher"; the publisher is already in `source`."""
+    for sep in (" - ", " | ", " — "):
+        suffix = f"{sep}{source}"
+        if source and title.endswith(suffix):
+            return title[: -len(suffix)].rstrip()
+    return title
+
+
 def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str = "US") -> list[dict[str, Any]]:
     """Parse an RSS 2.0 XML feed into normalized headline items."""
     items: list[dict[str, Any]] = []
@@ -333,6 +342,7 @@ def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str
                 src_el = el.find("source")
                 source = (src_el.text.strip() if src_el is not None and src_el.text else default_source)
 
+                title = _strip_publisher(title, source)
                 if not title or not link:
                     continue
 
