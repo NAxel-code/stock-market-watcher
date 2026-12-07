@@ -1,6 +1,7 @@
 """Tests for admin/user roles, admin seeding, admin login, and admin-only Technical Desk."""
 
 import sqlite3
+import time
 from unittest.mock import patch
 
 import pytest
@@ -12,6 +13,19 @@ from app.db.store import PersistenceStore
 
 ADMIN_EMAIL = "admin@stockpulse.test"
 ADMIN_PASSWORD = "correct-horse-battery"
+TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+
+@pytest.fixture(autouse=True)
+def totp_secret(monkeypatch):
+    monkeypatch.setattr(security.settings, "admin_totp_secret", TOTP_SECRET)
+    security.reset_totp_replay_cache()
+    yield
+    security.reset_totp_replay_cache()
+
+
+def _current_code() -> str:
+    return security.totp_code(TOTP_SECRET, int(time.time()) // security.TOTP_STEP_SECONDS)
 
 
 @pytest.fixture
@@ -33,7 +47,11 @@ def _register_user(client: TestClient, email: str = "user@stockpulse.test") -> s
 
 
 def _admin_token(client: TestClient) -> str:
-    res = client.post("/api/v1/auth/admin/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
+    security.reset_totp_replay_cache()
+    res = client.post(
+        "/api/v1/auth/admin/login",
+        json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD, "otp": _current_code()},
+    )
     assert res.status_code == 200
     return res.json()["access_token"]
 
@@ -101,13 +119,13 @@ def test_register_is_always_user(client: TestClient, isolated_store) -> None:
 
 def test_admin_login_rejects_user(client: TestClient, isolated_store) -> None:
     _register_user(client)
-    res = client.post("/api/v1/auth/admin/login", json={"email": "user@stockpulse.test", "password": "secret123"})
+    res = client.post("/api/v1/auth/admin/login", json={"email": "user@stockpulse.test", "password": "secret123", "otp": "000000"})
     assert res.status_code == 403
 
 
 def test_admin_login_rejects_wrong_password(client: TestClient, isolated_store) -> None:
     _seed_admin(isolated_store)
-    res = client.post("/api/v1/auth/admin/login", json={"email": ADMIN_EMAIL, "password": "wrong-password"})
+    res = client.post("/api/v1/auth/admin/login", json={"email": ADMIN_EMAIL, "password": "wrong-password", "otp": "000000"})
     assert res.status_code == 401
 
 
@@ -119,11 +137,12 @@ def test_admin_login_accepts_admin_and_me_has_role(client: TestClient, isolated_
     assert me.json()["role"] == "admin"
 
 
-def test_user_login_returns_role(client: TestClient, isolated_store) -> None:
+def test_user_login_never_returns_admin_role(client: TestClient, isolated_store) -> None:
+    """A2: the regular sign-in skips the code, so even the admin account gets user rights."""
     _seed_admin(isolated_store)
     res = client.post("/api/v1/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
     assert res.status_code == 200
-    assert res.json()["user"]["role"] == "admin"
+    assert res.json()["user"]["role"] == "user"
 
 
 @pytest.mark.parametrize("path,target", [

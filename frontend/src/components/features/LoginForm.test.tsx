@@ -55,9 +55,12 @@ describe('LoginForm', () => {
     expect(screen.queryByRole('tab', { name: 'Create account' })).toBeNull()
 
     fill('admin@x.test', 'correct-horse-battery')
+    fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: ' 123 456 ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    await waitFor(() => expect(loginAdminAccount).toHaveBeenCalledWith({ email: 'admin@x.test', password: 'correct-horse-battery' }))
+    await waitFor(() =>
+      expect(loginAdminAccount).toHaveBeenCalledWith({ email: 'admin@x.test', password: 'correct-horse-battery', otp: '123456' })
+    )
     expect(loginAccount).not.toHaveBeenCalled()
     await waitFor(() => expect(useUIStore.getState().user?.role).toBe('admin'))
   })
@@ -85,10 +88,28 @@ describe('LoginForm', () => {
     expect(registerAccount).not.toHaveBeenCalled()
   })
 
+  it('admin variant needs a 6-digit code before calling the API (A2)', async () => {
+    render(<LoginForm variant="admin" />)
+    fill('admin@x.test', 'correct-horse-battery')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('6-digit code')
+
+    fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '12345' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('6-digit code')
+    expect(loginAdminAccount).not.toHaveBeenCalled()
+  })
+
+  it('user variant has no code field', () => {
+    render(<LoginForm variant="user" />)
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull()
+  })
+
   it('shows the API error when the admin login is refused', async () => {
     vi.mocked(loginAdminAccount).mockRejectedValue(new Error('This account does not have admin access'))
     render(<LoginForm variant="admin" />)
     fill('u@x.test', 'secret123')
+    fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('admin access')
     expect(useUIStore.getState().user).toBeNull()

@@ -40,7 +40,7 @@ Source: *TetraHedge: layer-by-layer review and rebuild plan* (6 Dec 2026). The f
 Make the live site honest and safe while the real fixes happen. Hiding a block is quick; fixing it properly comes later.
 
 - [x] **A1** Put `/market/models` and the Models tab behind sign-in (currently serves trend signals and portfolio totals without a login)
-- [ ] **A2** Remove the admin links from the header menu and sign-in page; move admin login to an unlisted path with two-factor login *(path moved to `/ops/sign-in`; two-factor still to do)*
+- [x] **A2** Remove the admin links from the header menu and sign-in page; move admin login to an unlisted path with two-factor login *(`/ops/sign-in` + authenticator code; set `ADMIN_TOTP_SECRET`)*
 - [x] **A3** Require a login to read or change holdings, or give each visitor a private copy of the sample (no-login requests currently share `ws:default`)
 - [x] **A4** Stop sending the login token in the stream URL
 - [x] **P1** Hide the typed-in blocks on the stock page (results, revenue guide, dividend, filings, news, next earnings) and show "Not connected yet"

@@ -182,7 +182,7 @@ export const loginAccount = (payload: {
     body: JSON.stringify(payload),
   })
 
-export const loginAdminAccount = (payload: { email: string; password: string }): Promise<AuthTokenResponse> =>
+export const loginAdminAccount = (payload: { email: string; password: string; otp: string }): Promise<AuthTokenResponse> =>
   apiFetch<AuthTokenResponse>('/api/v1/auth/admin/login', {
     method: 'POST',
     body: JSON.stringify(payload),
