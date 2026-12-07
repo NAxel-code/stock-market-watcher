@@ -5,14 +5,18 @@ Consolidates Multi-Asset Market Intelligence:
 - Core Global ETFs (VOO, QQQ, CSPX, VWRA, ES3, EIDO)
 - Live Macro FX Matrix (USD/SGD, USD/IDR, USD/JPY, SGD/IDR, SGD/JPY, DXY)
 - Sovereign Yield Curves & Central Bank Rates (US Treasury, MAS SGS, BI Indo Bonds)
-- Energy, Industrial Metals & Southeast Asian Commodities (Coal, Nickel, CPO)
+- Energy and metals futures (Brent, WTI, gold, copper)
 - Quant Unusual Movers ranked by 1-Year Volatility Shock (Z-Score).
+
+Every figure is live or left out: no typed-in fallback prices, yields, volatilities or synthetic rows.
 """
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
+import pandas as pd
 from cachetools import TTLCache
 
 from app.models.schemas import (
@@ -22,7 +26,7 @@ from app.models.schemas import (
     YieldCurvePoint,
 )
 from app.services import fx
-from app.services.yahoo_finance import get_batch_quotes, get_quote
+from app.services.yahoo_finance import get_batch_quotes, get_history
 
 logger = logging.getLogger(__name__)
 
@@ -31,107 +35,85 @@ _overview_cache: TTLCache[str, Any] = TTLCache(maxsize=20, ttl=120)
 
 # 1. INDICES CONFIG
 INDICES_CONFIG = [
-    {"ticker": "^GSPC", "name": "S&P 500", "source": "Cboe / S&P Dow Jones", "unit": "pts", "fallback_price": 5985.25, "fallback_chg": 22.40, "fallback_pct": 0.38},
-    {"ticker": "^IXIC", "name": "NASDAQ Composite", "source": "Nasdaq", "unit": "pts", "fallback_price": 19020.50, "fallback_chg": 95.10, "fallback_pct": 0.50},
-    {"ticker": "^DJI", "name": "Dow Jones Industrial", "source": "S&P Dow Jones", "unit": "pts", "fallback_price": 44296.51, "fallback_chg": -120.30, "fallback_pct": -0.27},
-    {"ticker": "^RUT", "name": "Russell 2000", "source": "FTSE Russell", "unit": "pts", "fallback_price": 2406.80, "fallback_chg": 18.20, "fallback_pct": 0.76},
-    {"ticker": "^VIX", "name": "CBOE Volatility Index", "source": "Cboe", "unit": "vol", "fallback_price": 14.85, "fallback_chg": -0.65, "fallback_pct": -4.19},
-    {"ticker": "^STI", "name": "Straits Times Index (SGX)", "source": "SGX / FTSE", "unit": "pts", "fallback_price": 3745.20, "fallback_chg": 14.60, "fallback_pct": 0.39},
-    {"ticker": "^JKSE", "name": "IHSG Composite (IDX)", "source": "Indonesia Stock Exchange", "unit": "pts", "fallback_price": 7240.15, "fallback_chg": 42.10, "fallback_pct": 0.59},
+    {"ticker": "^GSPC", "name": "S&P 500", "source": "Cboe / S&P Dow Jones", "unit": "pts"},
+    {"ticker": "^IXIC", "name": "NASDAQ Composite", "source": "Nasdaq", "unit": "pts"},
+    {"ticker": "^DJI", "name": "Dow Jones Industrial", "source": "S&P Dow Jones", "unit": "pts"},
+    {"ticker": "^RUT", "name": "Russell 2000", "source": "FTSE Russell", "unit": "pts"},
+    {"ticker": "^VIX", "name": "CBOE Volatility Index", "source": "Cboe", "unit": "vol"},
+    {"ticker": "^STI", "name": "Straits Times Index (SGX)", "source": "SGX / FTSE", "unit": "pts"},
+    {"ticker": "^JKSE", "name": "IHSG Composite (IDX)", "source": "Indonesia Stock Exchange", "unit": "pts"},
 ]
 
 # 2. CORE ETFS CONFIG
 ETFS_CONFIG = [
-    {"ticker": "VOO", "name": "Vanguard S&P 500 ETF", "source": "NYSE Arca", "unit": "$", "fallback_price": 548.20, "fallback_chg": 2.10, "fallback_pct": 0.38},
-    {"ticker": "QQQ", "name": "Invesco QQQ Trust", "source": "Nasdaq", "unit": "$", "fallback_price": 508.45, "fallback_chg": 2.65, "fallback_pct": 0.52},
-    {"ticker": "CSPX.L", "name": "iShares Core S&P 500 (UCITS)", "source": "London Stock Exchange", "unit": "$", "fallback_price": 612.30, "fallback_chg": 2.40, "fallback_pct": 0.39},
-    {"ticker": "VWRA.L", "name": "Vanguard FTSE All-World (UCITS)", "source": "London Stock Exchange", "unit": "$", "fallback_price": 138.40, "fallback_chg": 0.55, "fallback_pct": 0.40},
-    {"ticker": "ES3.SI", "name": "SPDR Straits Times Index ETF", "source": "Singapore Exchange", "unit": "S$", "fallback_price": 3.78, "fallback_chg": 0.02, "fallback_pct": 0.53},
-    {"ticker": "EIDO", "name": "iShares MSCI Indonesia ETF", "source": "NYSE Arca", "unit": "$", "fallback_price": 19.85, "fallback_chg": 0.18, "fallback_pct": 0.92},
+    {"ticker": "VOO", "name": "Vanguard S&P 500 ETF", "source": "NYSE Arca", "unit": "$"},
+    {"ticker": "QQQ", "name": "Invesco QQQ Trust", "source": "Nasdaq", "unit": "$"},
+    {"ticker": "CSPX.L", "name": "iShares Core S&P 500 (UCITS)", "source": "London Stock Exchange", "unit": "$"},
+    {"ticker": "VWRA.L", "name": "Vanguard FTSE All-World (UCITS)", "source": "London Stock Exchange", "unit": "$"},
+    {"ticker": "ES3.SI", "name": "SPDR Straits Times Index ETF", "source": "Singapore Exchange", "unit": "S$"},
+    {"ticker": "EIDO", "name": "iShares MSCI Indonesia ETF", "source": "NYSE Arca", "unit": "$"},
 ]
 
 # 3. MACRO FX CONFIG
 FX_CONFIG = [
     # Currency pairs come from the FX service (D4), see _fx_rows(); only the dollar index is quoted here.
-    {"ticker": "DX-Y.NYB", "name": "US Dollar Index (DXY)", "source": "ICE / NYBOT", "unit": "pts", "fallback_price": 106.85, "fallback_chg": 0.22, "fallback_pct": 0.21},
+    {"ticker": "DX-Y.NYB", "name": "US Dollar Index (DXY)", "source": "ICE / NYBOT", "unit": "pts"},
 ]
 
-# 4. SOVEREIGN YIELDS & CENTRAL BANK RATES
-SOVEREIGN_RATES_CONFIG: list[YieldCurvePoint] = [
-    # US Treasury Yields
-    YieldCurvePoint(tenor="3M", yield_rate=4.52, change_bps=-1.2, country="US", source="US Treasury / FRED"),
-    YieldCurvePoint(tenor="2Y", yield_rate=4.28, change_bps=-2.4, country="US", source="US Treasury / FRED"),
-    YieldCurvePoint(tenor="5Y", yield_rate=4.19, change_bps=-1.8, country="US", source="US Treasury / FRED"),
-    YieldCurvePoint(tenor="10Y", yield_rate=4.41, change_bps=1.1, country="US", source="US Treasury / FRED"),
-    YieldCurvePoint(tenor="30Y", yield_rate=4.59, change_bps=2.0, country="US", source="US Treasury / FRED"),
-    # Singapore Sovereign & Money Market
-    YieldCurvePoint(tenor="6M T-bill", yield_rate=3.12, change_bps=-2.0, country="SG", source="MAS Statistics"),
-    YieldCurvePoint(tenor="2Y SGS", yield_rate=2.78, change_bps=-1.0, country="SG", source="MAS Statistics"),
-    YieldCurvePoint(tenor="10Y SGS", yield_rate=2.89, change_bps=0.5, country="SG", source="MAS Statistics"),
-    YieldCurvePoint(tenor="SORA", yield_rate=3.05, change_bps=-1.5, country="SG", source="MAS SORA Overnight"),
-    # Indonesia Sovereign & Central Bank
-    YieldCurvePoint(tenor="2Y Indo", yield_rate=6.35, change_bps=-3.0, country="ID", source="AsianBondsOnline / PHEI"),
-    YieldCurvePoint(tenor="5Y Indo", yield_rate=6.58, change_bps=-2.0, country="ID", source="AsianBondsOnline / PHEI"),
-    YieldCurvePoint(tenor="10Y Indo", yield_rate=6.84, change_bps=1.5, country="ID", source="AsianBondsOnline / PHEI"),
-    YieldCurvePoint(tenor="BI-Rate", yield_rate=6.00, change_bps=0.0, country="ID", source="Bank Indonesia Monetary"),
-]
+# 4. SOVEREIGN YIELDS & CENTRAL BANK RATES: built live in _sovereign_rows() (no typed-in yields).
 
 # 5. COMMODITIES CONFIG
 COMMODITIES_CONFIG = [
-    {"ticker": "BZ=F", "name": "Brent Crude Oil", "source": "ICE Europe", "unit": "$/bbl", "fallback_price": 74.20, "fallback_chg": 0.85, "fallback_pct": 1.16},
-    {"ticker": "CL=F", "name": "WTI Crude Oil", "source": "NYMEX", "unit": "$/bbl", "fallback_price": 70.15, "fallback_chg": 0.72, "fallback_pct": 1.04},
-    {"ticker": "GC=F", "name": "Gold Spot", "source": "COMEX", "unit": "$/oz", "fallback_price": 2685.50, "fallback_chg": 14.20, "fallback_pct": 0.53},
-    {"ticker": "HG=F", "name": "Copper Futures", "source": "COMEX", "unit": "$/lb", "fallback_price": 4.15, "fallback_chg": -0.02, "fallback_pct": -0.48},
-    # SEA & Regional Commodities (benchmark references)
-    {"ticker": "COAL-NCF", "name": "Newcastle Thermal Coal", "source": "World Bank / ICE", "unit": "$/MT", "fallback_price": 142.50, "fallback_chg": -1.20, "fallback_pct": -0.83, "is_synthetic": True},
-    {"ticker": "NICKEL-LME", "name": "LME Nickel Cash", "source": "London Metal Exchange", "unit": "$/MT", "fallback_price": 16250.0, "fallback_chg": 180.0, "fallback_pct": 1.12, "is_synthetic": True},
-    {"ticker": "CPO-MDEX", "name": "Crude Palm Oil (CPO)", "source": "Bursa Malaysia / ICDX", "unit": "MYR/MT", "fallback_price": 4820.0, "fallback_chg": 45.0, "fallback_pct": 0.94, "is_synthetic": True},
+    {"ticker": "BZ=F", "name": "Brent Crude Oil", "source": "ICE Europe", "unit": "$/bbl"},
+    {"ticker": "CL=F", "name": "WTI Crude Oil", "source": "NYMEX", "unit": "$/bbl"},
+    {"ticker": "GC=F", "name": "Gold Futures", "source": "COMEX", "unit": "$/oz"},
+    {"ticker": "HG=F", "name": "Copper Futures", "source": "COMEX", "unit": "$/lb"},
 ]
 
 
-def _build_instrument(cfg: dict[str, Any], category: str, now_iso: str, quotes_dict: dict[str, Any] | None = None) -> MarketInstrument:
-    ticker = cfg["ticker"]
-    name = cfg["name"]
-    source = cfg["source"]
-    unit = cfg.get("unit", "$")
-
-    if cfg.get("is_synthetic"):
-        price = cfg.get("fallback_price", 0.0)
-        change = cfg.get("fallback_chg", 0.0)
-        change_pct = cfg.get("fallback_pct", 0.0)
-        is_stale = False
-    elif quotes_dict is not None and ticker.upper() in quotes_dict:
-        quote = quotes_dict[ticker.upper()]
-        price = quote.current_price
-        change = quote.change
-        change_pct = quote.change_percent
-        is_stale = quote.is_stale
-    else:
-        try:
-            quote = get_quote(ticker)
-            price = quote.current_price
-            change = quote.change
-            change_pct = quote.change_percent
-            is_stale = quote.is_stale
-        except Exception as exc:
-            logger.debug("Quote fetch error for %s (%s), using fallback: %s", ticker, name, exc)
-            price = cfg.get("fallback_price", 0.0)
-            change = cfg.get("fallback_chg", 0.0)
-            change_pct = cfg.get("fallback_pct", 0.0)
-            is_stale = False
-
+def _build_instrument(cfg: dict[str, Any], category: str, now_iso: str, quotes_dict: dict[str, Any]) -> MarketInstrument | None:
+    """A row from the live quote, or None (left out) when there is none: no typed-in fallback prices."""
+    quote = quotes_dict.get(cfg["ticker"].upper())
+    if quote is None or quote.current_price <= 0:
+        return None
     return MarketInstrument(
-        ticker=ticker,
-        name=name,
+        ticker=cfg["ticker"],
+        name=cfg["name"],
         category=category,
-        current_price=round(price, 4 if category == "FX" else 2),
-        change=round(change, 4 if category == "FX" else 2),
-        change_percent=round(change_pct, 2),
-        unit=unit,
-        as_of=now_iso,
-        source=source,
-        is_stale=is_stale,
+        current_price=round(quote.current_price, 4 if category == "FX" else 2),
+        change=round(quote.change, 4 if category == "FX" else 2),
+        change_percent=round(quote.change_percent, 2),
+        unit=cfg.get("unit", "$"),
+        as_of=quote.as_of or now_iso,
+        source=cfg["source"],
+        is_stale=quote.is_stale,
     )
+
+
+def _rows(configs: list[dict[str, Any]], category: str, now_iso: str, quotes: dict[str, Any]) -> list[MarketInstrument]:
+    return [row for row in (_build_instrument(c, category, now_iso, quotes) for c in configs) if row is not None]
+
+
+def _sovereign_rows() -> list[YieldCurvePoint]:
+    """US Treasury par curve, SORA and BI-Rate from their own sources; anything not connected is left out."""
+    from app.services import intelligence
+
+    rows: list[YieldCurvePoint] = []
+    treasury = intelligence._fetch_us_treasury_curve()
+    for point in treasury.get("curve", []):
+        if point.get("yield_pct") is not None:
+            rows.append(YieldCurvePoint(tenor=point["tenor"], yield_rate=point["yield_pct"],
+                                        change_bps=point.get("change_1m_bps"), country="US",
+                                        source=f"{treasury.get('source')} (change over 1 month)"))
+    mas = intelligence._fetch_mas_sora()
+    if mas.get("sora_pct") is not None:
+        rows.append(YieldCurvePoint(tenor="SORA", yield_rate=mas["sora_pct"], change_bps=None, country="SG",
+                                    source=f"MAS SORA ({mas.get('as_of')})"))
+    bi = intelligence._fetch_bi_rate()
+    if bi.get("value_pct") is not None:
+        rows.append(YieldCurvePoint(tenor="BI-Rate", yield_rate=bi["value_pct"], change_bps=None, country="ID",
+                                    source=f"{bi['source']} ({bi['as_of']})"))
+    return rows
 
 
 def _fx_rows() -> list[MarketInstrument]:
@@ -154,34 +136,47 @@ def _fx_rows() -> list[MarketInstrument]:
     ]
 
 
+def _daily_vol_1y(ticker: str) -> float | None:
+    """Standard deviation of daily returns over a year, in percent; None without history."""
+    try:
+        closes = pd.Series([p.close for p in get_history(ticker, "1y").data], dtype=float)
+    except Exception as exc:
+        logger.debug("No 1y history for %s: %s", ticker, exc)
+        return None
+    rets = closes.pct_change().dropna()
+    return round(float(rets.std() * 100), 2) if len(rets) >= 20 else None
+
+
 def compute_unusual_movers() -> list[UnusualMover]:
     """
     Computes unusual moves defined as:
     Today's move (%) divided by 1-year daily volatility (%), yielding a normalized Z-score shock.
     """
     candidates = [
-        {"ticker": "NVDA", "name": "NVIDIA Corporation", "exchange": "NASDAQ", "daily_vol": 2.85},
-        {"ticker": "TSLA", "name": "Tesla, Inc.", "exchange": "NASDAQ", "daily_vol": 3.40},
-        {"ticker": "AAPL", "name": "Apple Inc.", "exchange": "NASDAQ", "daily_vol": 1.45},
-        {"ticker": "AMZN", "name": "Amazon.com, Inc.", "exchange": "NASDAQ", "daily_vol": 1.95},
-        {"ticker": "D05.SI", "name": "DBS Group Holdings", "exchange": "SGX", "daily_vol": 1.15},
-        {"ticker": "O39.SI", "name": "OCBC Bank", "exchange": "SGX", "daily_vol": 1.05},
-        {"ticker": "BBCA.JK", "name": "Bank Central Asia", "exchange": "IDX", "daily_vol": 1.30},
-        {"ticker": "BBRI.JK", "name": "Bank Rakyat Indonesia", "exchange": "IDX", "daily_vol": 1.85},
-        {"ticker": "ADRO.JK", "name": "Adaro Energy", "exchange": "IDX", "daily_vol": 2.40},
-        {"ticker": "GOTO.JK", "name": "GoTo Gojek Tokopedia", "exchange": "IDX", "daily_vol": 4.10},
-        {"ticker": "ANTM.JK", "name": "Aneka Tambang", "exchange": "IDX", "daily_vol": 2.65},
+        {"ticker": "NVDA", "name": "NVIDIA Corporation", "exchange": "NASDAQ"},
+        {"ticker": "TSLA", "name": "Tesla, Inc.", "exchange": "NASDAQ"},
+        {"ticker": "AAPL", "name": "Apple Inc.", "exchange": "NASDAQ"},
+        {"ticker": "AMZN", "name": "Amazon.com, Inc.", "exchange": "NASDAQ"},
+        {"ticker": "D05.SI", "name": "DBS Group Holdings", "exchange": "SGX"},
+        {"ticker": "O39.SI", "name": "OCBC Bank", "exchange": "SGX"},
+        {"ticker": "BBCA.JK", "name": "Bank Central Asia", "exchange": "IDX"},
+        {"ticker": "BBRI.JK", "name": "Bank Rakyat Indonesia", "exchange": "IDX"},
+        {"ticker": "ADRO.JK", "name": "Adaro Energy", "exchange": "IDX"},
+        {"ticker": "GOTO.JK", "name": "GoTo Gojek Tokopedia", "exchange": "IDX"},
+        {"ticker": "ANTM.JK", "name": "Aneka Tambang", "exchange": "IDX"},
     ]
 
     symbols = [c["ticker"] for c in candidates]
     quotes = {q.ticker: q for q in get_batch_quotes(symbols)}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        vols = dict(zip(symbols, pool.map(_daily_vol_1y, symbols), strict=True))
 
     results: list[UnusualMover] = []
     for cand in candidates:
         ticker = cand["ticker"]
-        daily_vol = cand["daily_vol"]
+        daily_vol = vols[ticker]
         q = quotes.get(ticker)
-        if not q or q.current_price <= 0:
+        if not q or q.current_price <= 0 or not daily_vol:
             continue
 
         chg_pct = q.change_percent
@@ -215,14 +210,13 @@ def get_markets_overview() -> MarketsOverviewResponse:
     now_iso = datetime.now(UTC).isoformat()
 
     all_configs = INDICES_CONFIG + ETFS_CONFIG + FX_CONFIG + COMMODITIES_CONFIG
-    symbols_to_fetch = [cfg["ticker"] for cfg in all_configs if not cfg.get("is_synthetic")]
-    quotes_list = get_batch_quotes(symbols_to_fetch)
+    quotes_list = get_batch_quotes([cfg["ticker"] for cfg in all_configs])
     quotes_dict = {q.ticker.upper(): q for q in quotes_list}
 
-    indices = [_build_instrument(cfg, "INDEX", now_iso, quotes_dict) for cfg in INDICES_CONFIG]
-    etfs = [_build_instrument(cfg, "ETF", now_iso, quotes_dict) for cfg in ETFS_CONFIG]
-    fx_rates = _fx_rows() + [_build_instrument(cfg, "FX", now_iso, quotes_dict) for cfg in FX_CONFIG]
-    commodities = [_build_instrument(cfg, "COMMODITY", now_iso, quotes_dict) for cfg in COMMODITIES_CONFIG]
+    indices = _rows(INDICES_CONFIG, "INDEX", now_iso, quotes_dict)
+    etfs = _rows(ETFS_CONFIG, "ETF", now_iso, quotes_dict)
+    fx_rates = _fx_rows() + _rows(FX_CONFIG, "FX", now_iso, quotes_dict)
+    commodities = _rows(COMMODITIES_CONFIG, "COMMODITY", now_iso, quotes_dict)
     unusual_moves = compute_unusual_movers()
 
     response = MarketsOverviewResponse(
@@ -230,7 +224,7 @@ def get_markets_overview() -> MarketsOverviewResponse:
         indices=indices,
         etfs=etfs,
         fx_rates=fx_rates,
-        sovereign_rates=SOVEREIGN_RATES_CONFIG,
+        sovereign_rates=_sovereign_rows(),
         commodities=commodities,
         unusual_moves=unusual_moves,
     )

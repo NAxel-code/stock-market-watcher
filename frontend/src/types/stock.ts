@@ -289,7 +289,7 @@ export interface MarketInstrument {
 export interface YieldCurvePoint {
   tenor: string
   yield_rate: number
-  change_bps: number
+  change_bps: number | null
   country: 'US' | 'SG' | 'ID' | string
   source: string
 }

@@ -317,7 +317,7 @@ class MarketInstrument(BaseModel):
 class YieldCurvePoint(BaseModel):
     tenor: str  # '3M', '6M', '2Y', '5Y', '10Y', '30Y'
     yield_rate: float  # in percentage, e.g. 4.25
-    change_bps: float  # basis points change, e.g. -2.5
+    change_bps: float | None = None  # basis points change; the source names the period
     country: str  # 'US', 'SG', 'ID'
     source: str = "Central Bank / Treasury"
 
