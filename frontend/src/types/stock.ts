@@ -381,6 +381,9 @@ export interface PortfolioAnalysisResponse {
   allocation: PortfolioAllocationBreakdown
   risk: PortfolioRiskMetrics
   benchmark_comparison: Record<string, number | null>
+  market?: string | null
+  market_value_base?: number | null
+  market_weight_percent?: number | null
 }
 
 export interface AuthUserProfile {

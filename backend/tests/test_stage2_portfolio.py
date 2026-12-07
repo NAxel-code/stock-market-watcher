@@ -70,3 +70,27 @@ def test_caps_apply_to_single_stocks_only() -> None:
     assert not by["VWRA.L"].is_above_8pct_cap and not by["VWRA.L"].is_above_12pct_trim
     assert by["AAA"].is_above_8pct_cap
     assert all("VWRA.L" not in w for w in res.risk.position_cap_warnings)
+
+
+def _sg(ticker: str, shares: float, asset_type: str = "EQUITY") -> PortfolioHoldingItem:
+    return PortfolioHoldingItem(id=ticker, ticker=ticker, company_name=ticker, exchange="SGX", asset_type=asset_type,
+                                shares=shares, cost_basis=1.0, currency="SGD", country="SG", sector="X")
+
+
+def test_market_filter_shows_the_slice_with_whole_portfolio_weights() -> None:
+    holdings = [_holding("AAPL", 9, 100), _sg("ES3.SI", 50, "ETF"), _sg("D05.SI", 50)]  # values 900, 50, 50
+    whole = _analyze(holdings, {})
+    sgx = _analyze(holdings, {}, market="SGX")
+    assert sgx.total_value_base == whole.total_value_base == 1000
+    assert [p.holding.ticker for p in sgx.holdings] == ["ES3.SI", "D05.SI"]
+    assert {p.holding.ticker: p.weight_percent for p in sgx.holdings} == {"ES3.SI": 5.0, "D05.SI": 5.0}
+    assert (sgx.market, sgx.market_value_base, sgx.market_weight_percent) == ("SGX", 100, 10.0)
+    assert whole.market is None and whole.market_value_base is None
+
+
+def test_analyze_endpoint_takes_a_market(client) -> None:
+    body = {"base_currency": "USD", "market": "IDX", "holdings": [_holding("AAPL", 1, 1).model_dump()]}
+    canned = _analyze([_holding("AAPL", 1, 1)], {})
+    with patch("app.services.portfolio_engine.analyze_portfolio", return_value=canned) as run:
+        assert client.post("/api/v1/portfolio/analyze", json=body).status_code == 200
+    assert run.call_args.kwargs["market"] == "IDX"

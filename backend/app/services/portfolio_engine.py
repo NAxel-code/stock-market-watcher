@@ -214,11 +214,20 @@ def _is_single_stock(h: PortfolioHoldingItem) -> bool:
     return inst.type == "stock" if inst is not None else h.asset_type.upper() == "EQUITY"
 
 
+def _market_of(h: PortfolioHoldingItem) -> str:
+    inst = registry.get(h.ticker)
+    return inst.market if inst is not None else h.exchange.upper()
+
+
 def analyze_portfolio(
     holdings: list[PortfolioHoldingItem],
     base_currency: str = "USD",
+    market: str | None = None,
 ) -> PortfolioAnalysisResponse:
-    """Analyze portfolio holdings with pure Stock vs FX split (fees isolated) and concentration checks."""
+    """Analyze portfolio holdings with pure Stock vs FX split (fees isolated) and concentration checks.
+
+    B6: every figure is worked out on the whole portfolio; `market` only picks which holdings are returned.
+    """
     if not holdings:
         holdings = DEFAULT_INSTITUTIONAL_PORTFOLIO
 
@@ -335,7 +344,17 @@ def analyze_portfolio(
     risk = PortfolioRiskMetrics(**risk_figures, position_cap_warnings=position_warnings)
     benchmarks = {"portfolio_total_return_pct": round(total_pnl_pct, 2), **bench_returns}
 
+    shown = holding_performances
+    market_value = market_weight = None
+    if market:
+        shown = [p for p in holding_performances if _market_of(p.holding) == market]
+        market_value = sum(p.current_value_base for p in shown)
+        market_weight = (market_value / total_value_base * 100.0) if total_value_base > 0 else 0.0
+
     return PortfolioAnalysisResponse(
+        market=market,
+        market_value_base=_round(market_value),
+        market_weight_percent=_round(market_weight),
         base_currency=base_currency,
         as_of=now_iso,
         total_cost_base=round(total_cost_base, 2),
@@ -345,7 +364,7 @@ def analyze_portfolio(
         unrealized_pnl_percent=round(total_pnl_pct, 2),
         total_stock_move_pnl_base=round(total_stock_alpha_base, 2),
         total_fx_move_pnl_base=round(total_fx_move_base, 2),
-        holdings=holding_performances,
+        holdings=shown,
         allocation=PortfolioAllocationBreakdown(
             by_sector=by_sector,
             by_country=by_country,

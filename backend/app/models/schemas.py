@@ -410,11 +410,17 @@ class PortfolioAnalysisResponse(BaseModel):
     allocation: PortfolioAllocationBreakdown
     risk: PortfolioRiskMetrics
     benchmark_comparison: dict[str, float | None]
+    # B6: when a market filter is set, `holdings` is that market's slice; weights and totals stay whole-portfolio
+    market: str | None = None
+    market_value_base: float | None = None
+    market_weight_percent: float | None = None
 
 
 class PortfolioAnalyzeRequest(BaseModel):
     base_currency: str = "USD"
     holdings: list[PortfolioHoldingItem]
+    # B6: send the whole portfolio; the market only filters which holdings come back
+    market: Literal["US", "SGX", "IDX"] | None = None
 
 
 class BacktestTradeRecord(BaseModel):

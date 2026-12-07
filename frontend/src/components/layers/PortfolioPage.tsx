@@ -71,12 +71,11 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   const [newSector] = useState('Technology')
   const [newCountry, setNewCountry] = useState<string>(market === 'IDX' ? 'ID' : market === 'SGX' ? 'SG' : 'US')
 
-  // Only holdings listed in this layer's market are analysed (Global keeps all).
+  // B6: the whole portfolio is analysed; a market layer only gets its own holdings back (Global keeps all).
   const runAnalysis = useCallback(async (items: PortfolioHoldingItem[], curr: string) => {
-    const visible = items.filter((h) => tickerInLayer(h.ticker, layer))
-    if (visible.length === 0) return
+    if (!items.some((h) => tickerInLayer(h.ticker, layer))) return
     try {
-      const resp = await analyzeCustomPortfolio(visible, curr)
+      const resp = await analyzeCustomPortfolio(items, curr, layerToMarket(layer))
       setAnalysis(resp)
     } catch (err) {
       console.error('Failed to analyze portfolio:', err)
@@ -138,10 +137,9 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
 
   // 2. Re-analyze when Base Currency changes
   useEffect(() => {
-    const visible = holdings.filter((h) => tickerInLayer(h.ticker, layer))
-    if (visible.length === 0) return
+    if (!holdings.some((h) => tickerInLayer(h.ticker, layer))) return
     let active = true
-    analyzeCustomPortfolio(visible, baseCurrency)
+    analyzeCustomPortfolio(holdings, baseCurrency, layerToMarket(layer))
       .then((resp) => {
         if (active) setAnalysis(resp)
       })
