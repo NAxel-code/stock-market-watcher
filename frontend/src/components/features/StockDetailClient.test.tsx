@@ -72,4 +72,11 @@ describe('StockDetailClient shows no typed-in company data (Stage 0)', () => {
     expect(screen.getAllByText(/Not connected yet/i).length).toBeGreaterThan(0)
   })
 
+  it('P2: no typed-in 52-week range when the API sends none', () => {
+    const { container } = render(<StockDetailClient ticker="BBCA.JK" />)
+    const text = container.textContent ?? ''
+    for (const typedIn of ['124.5', '124,5', '243.37', '243,37', '31.5%', '31,5%']) {
+      expect(text).not.toContain(typedIn)
+    }
+  })
 })

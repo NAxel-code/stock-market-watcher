@@ -165,10 +165,13 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
         <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
           <div className="text-[#71717a] text-[10px] font-semibold mb-1">{isId ? 'DARI PUNCAK 52M' : 'FROM 52W HIGH'}</div>
           <div className="text-2xl font-bold text-red-400">
-            {quote.distance_from_52w_high !== undefined && quote.distance_from_52w_high !== null ? `${quote.distance_from_52w_high}%` : '−31.5%'}
+            {quote.distance_from_52w_high !== undefined && quote.distance_from_52w_high !== null ? `${quote.distance_from_52w_high}%` : '—'}
           </div>
           <div className="text-[10px] text-[#71717a] mt-1">
-            52W {formatCurrency(toDisplay(quote.fifty_two_week_low || 124.5), activeCurrency)} – {formatCurrency(toDisplay(quote.fifty_two_week_high || 243.37), activeCurrency)}
+            52W{' '}
+            {quote.fifty_two_week_low && quote.fifty_two_week_high
+              ? `${formatCurrency(toDisplay(quote.fifty_two_week_low), activeCurrency)} – ${formatCurrency(toDisplay(quote.fifty_two_week_high), activeCurrency)}`
+              : '—'}
           </div>
         </div>
 
@@ -359,11 +362,11 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           </div>
           <div className="flex justify-between py-1 border-b border-[#222226]/70">
             <span className="text-[#a1a1aa]">52-week high</span>
-            <span className="text-[#f4f4f5] font-medium">{formatCurrency(quote.fifty_two_week_high || 243.37, stockCurrency)}</span>
+            <span className="text-[#f4f4f5] font-medium">{quote.fifty_two_week_high ? formatCurrency(quote.fifty_two_week_high, stockCurrency) : '—'}</span>
           </div>
           <div className="flex justify-between py-1 border-b border-[#222226]/70">
             <span className="text-[#a1a1aa]">52-week low</span>
-            <span className="text-[#f4f4f5] font-medium">{formatCurrency(quote.fifty_two_week_low || 124.50, stockCurrency)}</span>
+            <span className="text-[#f4f4f5] font-medium">{quote.fifty_two_week_low ? formatCurrency(quote.fifty_two_week_low, stockCurrency) : '—'}</span>
           </div>
           <div className="flex justify-between py-1">
             <span className="text-[#a1a1aa]">Beta (5Y monthly)</span>
