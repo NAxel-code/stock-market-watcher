@@ -32,6 +32,7 @@ import type {
 } from '@/types/stock'
 import { MARKET_META, layerToMarket, tickerInLayer, type Layer } from '@/lib/markets'
 import { layerEyebrow } from '@/components/layers/shared'
+import { isSampleHoldings } from '@/lib/portfolio-sample'
 
 type AllocationTab = 'SECTOR' | 'COUNTRY' | 'CURRENCY'
 
@@ -56,6 +57,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   const [layerAnalysis, setAnalysis] = useState<PortfolioAnalysisResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isCloudSynced, setIsCloudSynced] = useState(false)
+  const [sampleHoldings, setSampleHoldings] = useState<PortfolioHoldingItem[] | null>(null)
   const [allocationTab, setAllocationTab] = useState<AllocationTab>('SECTOR')
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
 
@@ -82,6 +84,20 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   }, [layer])
   const visibleCount = useMemo(() => holdings.filter((h) => tickerInLayer(h.ticker, layer)).length, [holdings, layer])
   const analysis = visibleCount > 0 ? layerAnalysis : null
+
+  // P5: the public sample, to tell an untouched copy of it from the visitor's own holdings
+  useEffect(() => {
+    let active = true
+    fetchDefaultPortfolio()
+      .then((sample) => {
+        if (active) setSampleHoldings(sample)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+  const isSample = sampleHoldings !== null && isSampleHoldings(holdings, sampleHoldings)
 
   // 1. Initial Load & Cloud Sync
   useEffect(() => {
@@ -226,11 +242,20 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-[#a1a1aa] border border-[#222226] font-semibold uppercase">
                   {language === 'id' ? 'Pemantau Portofolio Multi-Mata Uang' : 'Multi-Currency Stock Watcher'}
                 </span>
-                {isCloudSynced && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-emerald-400 border border-[#222226] font-semibold uppercase">
-                    <Cloud className="h-3 w-3" />
-                    {language === 'id' ? 'Tersinkron Cloud' : 'Cloud Synced'}
+                {isSample ? (
+                  <span
+                    title={language === 'id' ? 'Portofolio contoh. Ubah atau tambahkan posisi untuk menjadikannya milik Anda.' : 'Sample portfolio. Edit or add a position to make it your own.'}
+                    className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-[#a1a1aa] border border-[#222226] font-semibold uppercase"
+                  >
+                    {language === 'id' ? 'Contoh' : 'Sample'}
                   </span>
+                ) : (
+                  isCloudSynced && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-emerald-400 border border-[#222226] font-semibold uppercase">
+                      <Cloud className="h-3 w-3" />
+                      {language === 'id' ? 'Tersinkron Cloud' : 'Cloud Synced'}
+                    </span>
+                  )
                 )}
               </div>
               <div className="flex items-center gap-3 mt-2 text-xs font-mono">
@@ -325,15 +350,12 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                   <span className="text-[10px] font-mono uppercase tracking-wider text-[#71717a]">
                     {language === 'id' ? 'TOTAL IMBAL HASIL' : 'TOTAL RETURN'}
                   </span>
-                  <span className="text-[#a1a1aa] text-[10px] font-medium font-mono">
-                    +2.3 PTS
-                  </span>
                 </div>
                 <p className={cn('text-2xl font-bold font-mono', isProfit ? 'text-emerald-400' : 'text-red-400')}>
                   {isProfit ? '+' : ''}{analysis.unrealized_pnl_percent.toFixed(1)}%
                 </p>
                 <div className="text-[10px] font-mono text-[#71717a] mt-1.5 pt-1.5 border-t border-[#222226]">
-                  {language === 'id' ? 'Acuan VWRA +6.1%' : 'Benchmark VWRA +6.1%'}
+                  {language === 'id' ? 'Acuan: belum terhubung' : 'Benchmark: not connected yet'}
                 </div>
               </div>
 
@@ -373,153 +395,16 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
               </div>
             </section>
 
-            {/* TWO-COLUMN CHARTS: PERFORMANCE VS BENCHMARK & FIVE-SLEEVE TARGETS */}
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {/* Left Chart: Value vs Benchmark */}
-              <div className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226] flex flex-col justify-between">
-                <div>
-                  <div className="text-[10px] uppercase font-mono tracking-wider text-[#71717a]">
-                    PERFORMANCE / INDEXED TO 100
-                  </div>
-                  <div className="flex items-center justify-between mt-0.5">
-                    <h3 className="text-sm font-bold font-mono text-[#f4f4f5]">Value vs benchmark</h3>
-                    <div className="flex items-center gap-3 text-[10px] font-mono">
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-[#f4f4f5]" />
-                        <span className="text-[#f4f4f5] font-bold">PORTFOLIO</span>
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-[#71717a]" />
-                        <span className="text-[#a1a1aa]">VWRA</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* SVG Performance Chart */}
-                <div className="my-4 h-36 w-full flex flex-col justify-end">
-                  <svg className="w-full h-28 overflow-visible" viewBox="0 0 300 80" preserveAspectRatio="none">
-                    {/* Gridlines */}
-                    <line x1="0" y1="20" x2="300" y2="20" stroke="#222226" strokeDasharray="3 3" />
-                    <line x1="0" y1="50" x2="300" y2="50" stroke="#222226" strokeDasharray="3 3" />
-                    {/* VWRA Benchmark Line (Muted Grey) */}
-                    <polyline
-                      fill="none"
-                      stroke="#71717a"
-                      strokeWidth="1.75"
-                      strokeDasharray="3 3"
-                      points="0,60 50,56 100,52 150,48 200,45 250,42 300,38"
-                    />
-                    {/* Portfolio Line (Crisp White) */}
-                    <polyline
-                      fill="none"
-                      stroke="#f4f4f5"
-                      strokeWidth="2.25"
-                      points="0,60 50,52 100,44 150,38 200,32 250,26 300,16"
-                    />
-                  </svg>
-                  <div className="flex justify-between text-[10px] font-mono text-[#71717a] border-t border-[#222226] pt-1">
-                    <span>JAN</span>
-                    <span>MAR</span>
-                    <span>MAY</span>
-                    <span>JUL</span>
-                    <span>SEP</span>
-                    <span>NOV</span>
-                  </div>
-                </div>
+            {/* P4: the performance line, benchmark and sleeve bars were typed in; hidden until they are calculated. */}
+            <section className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226] text-xs font-mono">
+              <div className="text-[10px] uppercase tracking-wider text-[#71717a]">
+                {language === 'id' ? 'KINERJA & SLEEVE' : 'PERFORMANCE & SLEEVES'}
               </div>
-
-              {/* Right Chart: Five-Sleeve Targets */}
-              <div className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226] flex flex-col justify-between">
-                <div>
-                  <div className="text-[10px] uppercase font-mono tracking-wider text-[#71717a]">
-                    STRATEGY / FIVE-SLEEVE TARGETS
-                  </div>
-                  <h3 className="text-sm font-bold font-mono text-[#f4f4f5] mt-0.5">Sleeves vs target</h3>
-                </div>
-
-                <div className="space-y-2.5 my-2 text-xs font-mono">
-                  {/* Sleeve 1: Core */}
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-[#f4f4f5] font-medium">Core (UCITS index ETFs)</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[#f4f4f5]">24% / 50%</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-[#141418] text-red-400 border border-[#222226]">
-                          −26 PTS UNDER · REBALANCE
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-1.5 w-full bg-[#1c1c21] rounded-full overflow-hidden">
-                      <div className="h-full bg-[#a1a1aa] rounded-full" style={{ width: '48%' }} />
-                    </div>
-                  </div>
-
-                  {/* Sleeve 2: Conviction */}
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-[#f4f4f5] font-medium">Conviction (5–8 stocks)</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[#f4f4f5]">61% / 20%</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                          +41 PTS OVER · REBALANCE
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-1.5 w-full bg-[#1c1c21] rounded-full overflow-hidden">
-                      <div className="h-full bg-amber-400 rounded-full" style={{ width: '100%' }} />
-                    </div>
-                  </div>
-
-                  {/* Sleeve 3: Trend */}
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-[#f4f4f5] font-medium">Trend (10-month MA ETFs)</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[#f4f4f5]">0% / 15%</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-[#141418] text-[#a1a1aa] border border-[#222226]">
-                          −15 PTS UNDER · REBALANCE
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-1.5 w-full bg-[#1c1c21] rounded-full overflow-hidden">
-                      <div className="h-full bg-[#71717a] rounded-full" style={{ width: '0%' }} />
-                    </div>
-                  </div>
-
-                  {/* Sleeve 4: Trading lab */}
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-[#f4f4f5] font-medium">Trading lab</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[#f4f4f5]">0% / 5%</span>
-                        <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-[#141418] text-[#71717a] border border-[#222226]">
-                          −5 PTS UNDER
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-1.5 w-full bg-[#1c1c21] rounded-full overflow-hidden">
-                      <div className="h-full bg-[#71717a] rounded-full" style={{ width: '0%' }} />
-                    </div>
-                  </div>
-
-                  {/* Sleeve 5: Dry powder */}
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-[#f4f4f5] font-medium">Dry powder (cash, T-bills)</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[#f4f4f5]">5% / 10%</span>
-                        <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-[#141418] text-[#71717a] border border-[#222226]">
-                          −5 PTS UNDER
-                        </span>
-                      </div>
-                    </div>
-                    <div className="h-1.5 w-full bg-[#1c1c21] rounded-full overflow-hidden">
-                      <div className="h-full bg-[#d4d4d8] rounded-full" style={{ width: '50%' }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <p className="mt-1 text-[#a1a1aa]">
+                {language === 'id'
+                  ? 'Acuan dan sleeve: belum terhubung. Grafik kinerja vs VWRA dan target lima sleeve tampil lagi setelah dihitung dari data harga dan model Group.'
+                  : 'Benchmark and sleeves: not connected yet. The performance-vs-VWRA chart and the five-sleeve targets come back once they are calculated from price history and the Group model.'}
+              </p>
             </section>
 
             {/* 2. STOCK VS FX SPLIT & CONCENTRATION CAPS */}

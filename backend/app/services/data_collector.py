@@ -1,7 +1,8 @@
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
+
 from app.services import yahoo_finance as yf_service
 
 logger = logging.getLogger("stockpulse")
@@ -36,7 +37,7 @@ def convert_fx(amount: float, from_currency: str, to_currency: str) -> dict[str,
             "to_currency": to_curr,
             "rate": 1.0,
             "converted_amount": amount,
-            "as_of": datetime.now(timezone.utc).isoformat(),
+            "as_of": datetime.now(UTC).isoformat(),
         }
 
     rates_resp = yf_service.get_live_fx_rates()
@@ -97,7 +98,7 @@ def convert_fx(amount: float, from_currency: str, to_currency: str) -> dict[str,
         "to_currency": to_curr,
         "rate": 1.0,
         "converted_amount": amount,
-        "as_of": datetime.now(timezone.utc).isoformat(),
+        "as_of": datetime.now(UTC).isoformat(),
         "warning": f"Unable to resolve cross-rate for {from_curr} to {to_curr}",
     }
 
@@ -128,7 +129,7 @@ def run_collection_cycle(target_tickers: list[str] | None = None) -> dict[str, A
                 stale_count += 1
 
         duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
-        _last_collection_time = datetime.now(timezone.utc).isoformat()
+        _last_collection_time = datetime.now(UTC).isoformat()
 
         _collection_metrics["total_collections"] += 1
         _collection_metrics["last_duration_ms"] = duration_ms
@@ -165,7 +166,7 @@ def run_collection_cycle(target_tickers: list[str] | None = None) -> dict[str, A
             "status": "ERROR",
             "error": str(exc),
             "duration_ms": duration_ms,
-            "as_of": datetime.now(timezone.utc).isoformat(),
+            "as_of": datetime.now(UTC).isoformat(),
         }
 
 
@@ -173,7 +174,7 @@ def get_health_telemetry() -> dict[str, Any]:
     """Returns real-time data health telemetry and provider status."""
     return {
         "status": "HEALTHY" if _collection_metrics["last_status"] in ("SUCCESS", "UNINITIALIZED") else "DEGRADED",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "last_collection": _last_collection_time,
         "metrics": _collection_metrics,
         "latest_snapshot": _cached_market_snapshot or None,

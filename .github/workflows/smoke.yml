@@ -1,0 +1,31 @@
+name: Smoke test
+
+# Runs the six-ticker smoke test (rebuild plan, working rule 4) against every
+# successful Vercel deployment: PR previews act as staging, then production.
+on:
+  deployment_status:
+
+jobs:
+  smoke:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Run smoke test
+        env:
+          # Vercel > Project Settings > Deployment Protection > Protection Bypass for Automation
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          DEPLOY_URL: ${{ github.event.deployment_status.environment_url }}
+        run: python scripts/smoke_test.py --base-url "$DEPLOY_URL" --api-url "$DEPLOY_URL"

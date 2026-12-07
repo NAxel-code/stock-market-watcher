@@ -1,7 +1,7 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from app.models.schemas import SecurityMasterItem, SecurityMasterResponse
 from app.services import yahoo_finance as yf_service
-
 
 # Pre-populated primary security master universe
 DEFAULT_SECURITIES: dict[str, SecurityMasterItem] = {
@@ -329,7 +329,7 @@ def list_securities(
     return SecurityMasterResponse(
         total=len(items),
         securities=limited,
-        as_of=datetime.now(timezone.utc).isoformat(),
+        as_of=datetime.now(UTC).isoformat(),
     )
 
 

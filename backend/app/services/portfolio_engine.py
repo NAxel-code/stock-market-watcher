@@ -7,9 +7,9 @@ Clean multi-asset holdings tracker:
 - Concentration guardrails (8% cap, 12% trim threshold).
 """
 
-from datetime import datetime, timezone
 import logging
 import uuid
+from datetime import UTC, datetime
 
 from app.models.schemas import (
     HoldingPerformance,
@@ -18,7 +18,8 @@ from app.models.schemas import (
     PortfolioHoldingItem,
     PortfolioRiskMetrics,
 )
-from app.services import data_collector, yahoo_finance as yf_service
+from app.services import data_collector
+from app.services import yahoo_finance as yf_service
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +138,7 @@ def analyze_portfolio(
     if not holdings:
         holdings = DEFAULT_INSTITUTIONAL_PORTFOLIO
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     base_currency = base_currency.upper()
 
     tickers = list({h.ticker for h in holdings})

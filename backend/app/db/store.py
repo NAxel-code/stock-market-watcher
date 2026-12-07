@@ -1,6 +1,5 @@
 """Durable multi-tenant state persistence store (SQLite WAL + optional Supabase sync)."""
 
-import json
 import logging
 import os
 import sqlite3

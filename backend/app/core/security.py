@@ -1,11 +1,14 @@
 """Authentication, JWT token lifecycle, and owner isolation helpers."""
 
+import base64
 import hashlib
 import hmac
 import logging
 import os
 import re
 import secrets
+import struct
+import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated
 
@@ -21,8 +24,11 @@ logger = logging.getLogger(__name__)
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
+STREAM_TICKET_TTL_SECONDS = 300
+_STREAM_SCOPE = "stream"
 _EPHEMERAL_DEV_SECRET: str | None = None
 _WORKSPACE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{3,64}$")
+SHARED_OWNER_ID = "ws:default"
 
 
 def _get_jwt_secret() -> str:
@@ -74,6 +80,8 @@ def decode_access_token(token: str) -> dict[str, str] | None:
     """Validate and decode a Bearer JWT access token."""
     try:
         payload = jwt.decode(token, _get_jwt_secret(), algorithms=[ALGORITHM])
+        if payload.get("scope") == _STREAM_SCOPE:
+            return None
         user_id = payload.get("sub")
         email = payload.get("email", "")
         if not isinstance(user_id, str) or not user_id:
@@ -81,6 +89,34 @@ def decode_access_token(token: str) -> dict[str, str] | None:
         return {"id": user_id, "email": str(email)}
     except JWTError:
         return None
+
+
+def create_stream_ticket(owner_id: str) -> str:
+    """Short-lived, stream-only credential for URLs that cannot carry headers (A4).
+
+    It names the owner whose alerts the stream may push and nothing else: it is not
+    accepted as a login token, so a copy left in a server log is useless within minutes.
+    """
+    now = datetime.now(UTC)
+    payload = {
+        "scope": _STREAM_SCOPE,
+        "owner": owner_id,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=STREAM_TICKET_TTL_SECONDS)).timestamp()),
+    }
+    return jwt.encode(payload, _get_jwt_secret(), algorithm=ALGORITHM)
+
+
+def decode_stream_ticket(ticket: str) -> str | None:
+    """Owner ID from a valid stream ticket; None for anything else, login tokens included."""
+    try:
+        payload = jwt.decode(ticket, _get_jwt_secret(), algorithms=[ALGORITHM])
+    except JWTError:
+        return None
+    owner = payload.get("owner")
+    if payload.get("scope") != _STREAM_SCOPE or not isinstance(owner, str) or not owner:
+        return None
+    return owner
 
 
 def resolve_owner_id(
@@ -98,7 +134,7 @@ def resolve_owner_id(
     if x_workspace_id and _WORKSPACE_ID_PATTERN.match(x_workspace_id.strip()):
         return f"ws:{x_workspace_id.strip()}"
 
-    return "ws:default"
+    return SHARED_OWNER_ID
 
 
 def get_owner_id(
@@ -107,6 +143,13 @@ def get_owner_id(
 ) -> str:
     """FastAPI dependency returning verified owner scope (`user:<id>` or `ws:<id>`)."""
     return resolve_owner_id(authorization=authorization, x_workspace_id=x_workspace_id)
+
+
+def get_private_owner_id(owner_id: Annotated[str, Depends(get_owner_id)]) -> str:
+    """Owner scope that must be a user or a private workspace, never the shared default (A3)."""
+    if owner_id == SHARED_OWNER_ID:
+        raise HTTPException(status_code=401, detail="Sign in or send a private workspace ID")
+    return owner_id
 
 
 def get_authenticated_user(
@@ -123,6 +166,36 @@ def get_authenticated_user(
 
 
 ADMIN_MIN_PASSWORD_LENGTH = 12
+TOTP_STEP_SECONDS = 30
+_last_admin_totp_step = -1
+
+
+def totp_code(secret_b32: str, at: float | None = None) -> str:
+    """RFC 6238 six-digit code (SHA-1, 30 s steps), as authenticator apps produce."""
+    step = int((time.time() if at is None else at) // TOTP_STEP_SECONDS)
+    return _hotp(secret_b32, step)
+
+
+def _hotp(secret_b32: str, counter: int) -> str:
+    key = base64.b32decode(secret_b32.replace(" ", "").upper() + "=" * (-len(secret_b32.replace(" ", "")) % 8))
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return f"{value % 1_000_000:06d}"
+
+
+def verify_admin_totp(code: str) -> None:
+    """Check the admin's second factor. Allows one step of clock drift and refuses a reused code."""
+    global _last_admin_totp_step
+    secret = settings.admin_totp_secret.strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Two-factor login is not set up on this server")
+    now_step = int(time.time() // TOTP_STEP_SECONDS)
+    for step in (now_step - 1, now_step, now_step + 1):
+        if step > _last_admin_totp_step and hmac.compare_digest(_hotp(secret, step), code):
+            _last_admin_totp_step = step
+            return
+    raise HTTPException(status_code=401, detail="Invalid two-factor code")
 
 
 def require_admin(

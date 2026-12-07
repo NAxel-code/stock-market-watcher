@@ -1,15 +1,17 @@
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 
+from app.core.security import require_admin
 from app.models.schemas import (
     FXRatesResponse,
+    MarketsOverviewResponse,
     MarketStatusResponse,
     MarketSummaryResponse,
-    MarketsOverviewResponse,
     MoversResponse,
     ScreenerResponse,
     SectorsResponse,
 )
-from app.services import data_collector, intelligence, market_layers, markets_screen, yahoo_finance as yf_service
+from app.services import data_collector, intelligence, market_layers, markets_screen
+from app.services import yahoo_finance as yf_service
 from app.services.market_universe import parse_market
 
 MARKET_QUERY = Query(default="GLOBAL", description="Market layer: GLOBAL, US, SGX, IDX")
@@ -93,14 +95,14 @@ def get_calendar_events(response: Response, market: str = MARKET_QUERY):
     return intelligence.get_live_calendar_events(market=parse_market(market))
 
 
-@router.get("/models")
+@router.get("/models", dependencies=[Depends(require_admin)])
 def get_models_overview(
     response: Response,
     base_currency: str = Query(default="USD", description="Base reporting currency (USD, SGD, IDR)"),
     market: str = MARKET_QUERY,
 ):
-    """Live 10-Month SMA trend signals, portfolio concentration, and first-order stress tests."""
-    response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
+    """Live 10-Month SMA trend signals, portfolio concentration, and first-order stress tests (admin only)."""
+    response.headers["Cache-Control"] = "private, max-age=300"
     return intelligence.get_live_models_overview(base_currency=base_currency, market=parse_market(market))
 
 

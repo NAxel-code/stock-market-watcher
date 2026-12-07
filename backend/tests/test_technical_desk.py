@@ -1,23 +1,23 @@
 """Unit tests for the Technical Desk analytical service."""
 
-import pytest
-import pandas as pd
 import numpy as np
+import pandas as pd
+import pytest
 
 from app.services.technical_desk import (
-    calculate_sma,
-    calculate_slope,
-    calculate_cmf,
-    calculate_rsi,
-    calculate_macd,
-    calculate_adx,
-    detect_swing_pivots,
     analyze_market_structure,
     analyze_vsa,
+    calculate_adx,
+    calculate_cmf,
+    calculate_macd,
+    calculate_rsi,
+    calculate_slope,
+    calculate_sma,
     classify_weinstein_stage,
-    generate_trade_plan,
+    detect_swing_pivots,
     generate_scenarios,
     generate_technical_desk_report,
+    generate_trade_plan,
 )
 
 

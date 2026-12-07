@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     jwt_secret_key: str = ""
     admin_email: str = ""
     admin_password: str = ""
+    admin_totp_secret: str = ""
     database_path: str = ""
     enable_alert_worker: bool = True
     alert_eval_interval_s: int = 15

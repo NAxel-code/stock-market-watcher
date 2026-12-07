@@ -88,14 +88,21 @@ def test_market_models_endpoint(client) -> None:
         def history(self, *args, **kwargs):
             return mock_hist
 
-    with patch("app.services.intelligence.yf.Ticker", return_value=_MockTicker()):
-        resp = client.get("/api/v1/market/models?base_currency=USD")
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["base_currency"] == "USD"
-        assert len(body["trend_signals"]) == 5
-        assert body["trend_signals"][0]["signal"] == "HOLD"
-        assert len(body["stress_tests"]) == 4
+    from app.core.security import require_admin
+    from app.main import app
+
+    app.dependency_overrides[require_admin] = lambda: {"id": "admin", "email": "admin@x.test", "role": "admin"}
+    try:
+        with patch("app.services.intelligence.yf.Ticker", return_value=_MockTicker()):
+            resp = client.get("/api/v1/market/models?base_currency=USD")
+    finally:
+        app.dependency_overrides.pop(require_admin, None)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["base_currency"] == "USD"
+    assert len(body["trend_signals"]) == 5
+    assert body["trend_signals"][0]["signal"] == "HOLD"
+    assert len(body["stress_tests"]) == 4
 
 
 def test_fed_target_upper_parses_ny_fed_effr() -> None:

@@ -7,6 +7,7 @@ import { ChevronDown, HelpCircle, LogOut, Moon, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import { getTranslation } from '@/lib/i18n'
+import { ADMIN_LOGIN_PATH } from '@/lib/safe-next'
 import type { DisplayCurrency } from '@/lib/currency'
 import { selectIsAdmin, useUIStore } from '@/stores/useUIStore'
 import { cn } from '@/lib/utils'
@@ -79,7 +80,7 @@ export function AccountMenu() {
     }
   }, [open])
 
-  const next = pathname.startsWith('/login') || pathname.startsWith('/admin/login') ? '' : `?next=${encodeURIComponent(pathname)}`
+  const next = pathname.startsWith('/login') || pathname.startsWith(ADMIN_LOGIN_PATH) ? '' : `?next=${encodeURIComponent(pathname)}`
 
   const signOut = async () => {
     await setAuthSession(null, null)
@@ -131,10 +132,6 @@ export function AccountMenu() {
             <div className="flex gap-2 border-b border-[#222226] pb-3 text-xs">
               <Link href={`/login${next}`} className="text-[#f4f4f5] hover:underline">
                 {t('signIn')}
-              </Link>
-              <span className="text-[#3f3f46]">·</span>
-              <Link href={`/admin/login${next}`} className="text-[#a1a1aa] hover:text-[#f4f4f5] hover:underline">
-                {t('adminSignIn')}
               </Link>
             </div>
           )}

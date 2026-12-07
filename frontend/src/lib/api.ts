@@ -58,7 +58,8 @@ export function ensureClientWorkspaceId(): string {
   try {
     let existing = window.localStorage.getItem(WORKSPACE_ID_KEY)
     if (!existing) {
-      existing = `ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      // A3: the workspace ID is the only key to a guest's private holdings, so it must not be guessable.
+      existing = `ws-${crypto.randomUUID()}`
       window.localStorage.setItem(WORKSPACE_ID_KEY, existing)
     }
     return existing
@@ -81,21 +82,19 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
-export function getStreamQuotesUrl(tickers: string[]): string {
+/**
+ * A4: EventSource cannot send headers, so the stream URL carries a short-lived,
+ * stream-only ticket instead of the login token or workspace ID.
+ */
+export const fetchStreamTicket = (): Promise<{ ticket: string; expires_in: number }> =>
+  apiFetch('/api/v1/stream/ticket', { method: 'POST' })
+
+export function getStreamQuotesUrl(tickers: string[], ticket?: string | null): string {
   const params = new URLSearchParams()
   if (tickers.length > 0) {
     params.set('tickers', tickers.join(','))
   }
-  if (typeof window !== 'undefined') {
-    try {
-      const token = window.localStorage.getItem(AUTH_TOKEN_KEY)
-      const wsId = window.localStorage.getItem(WORKSPACE_ID_KEY)
-      if (token) params.set('token', token)
-      if (wsId) params.set('workspace_id', wsId)
-    } catch {
-      // Ignore storage errors
-    }
-  }
+  if (ticket) params.set('ticket', ticket)
   return `${API_URL}/api/v1/stream/quotes?${params.toString()}`
 }
 
@@ -183,7 +182,7 @@ export const loginAccount = (payload: {
     body: JSON.stringify(payload),
   })
 
-export const loginAdminAccount = (payload: { email: string; password: string }): Promise<AuthTokenResponse> =>
+export const loginAdminAccount = (payload: { email: string; password: string; otp: string }): Promise<AuthTokenResponse> =>
   apiFetch<AuthTokenResponse>('/api/v1/auth/admin/login', {
     method: 'POST',
     body: JSON.stringify(payload),

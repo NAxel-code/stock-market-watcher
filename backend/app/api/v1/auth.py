@@ -8,10 +8,12 @@ from app.core.security import (
     create_access_token,
     get_authenticated_user,
     hash_password,
+    verify_admin_totp,
     verify_password,
 )
 from app.db.store import store
 from app.models.schemas import (
+    AdminLoginRequest,
     AuthLoginRequest,
     AuthRegisterRequest,
     AuthTokenResponse,
@@ -53,7 +55,7 @@ def _issue_token(user: dict) -> AuthTokenResponse:
     return AuthTokenResponse(access_token=token, user=AuthUserProfile(**profile))
 
 
-def _authenticate(payload: AuthLoginRequest) -> dict:
+def _authenticate(payload: AuthLoginRequest | AdminLoginRequest) -> dict:
     user = store.get_user_by_email(payload.email)
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
@@ -64,17 +66,20 @@ def _authenticate(payload: AuthLoginRequest) -> dict:
 def login(payload: AuthLoginRequest) -> AuthTokenResponse:
     """Authenticate an existing account and sync workspace state."""
     user = _authenticate(payload)
+    if user.get("role") == "admin":
+        raise HTTPException(status_code=403, detail="Admin accounts must use the admin sign-in")
     if payload.workspace_id:
         store.migrate_workspace_to_user(payload.workspace_id, user["id"])
     return _issue_token(user)
 
 
 @router.post("/admin/login", response_model=AuthTokenResponse)
-def admin_login(payload: AuthLoginRequest) -> AuthTokenResponse:
-    """Authenticate an admin account. Non-admin accounts are refused."""
+def admin_login(payload: AdminLoginRequest) -> AuthTokenResponse:
+    """Authenticate an admin account with password and a TOTP code. Non-admin accounts are refused."""
     user = _authenticate(payload)
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="This account does not have admin access")
+    verify_admin_totp(payload.otp)
     return _issue_token(user)
 
 

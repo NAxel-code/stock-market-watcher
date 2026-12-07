@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from app.core.security import get_owner_id
+from app.core.security import get_private_owner_id
 from app.db.store import store
 from app.models.schemas import (
     PortfolioAnalysisResponse,
@@ -26,7 +26,7 @@ def get_default_institutional_holdings(response: Response) -> list[PortfolioHold
 
 @router.get("/holdings", response_model=list[PortfolioHoldingItem])
 def get_saved_portfolio_holdings(
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> list[PortfolioHoldingItem]:
     """Fetch user/workspace cloud-persisted portfolio holdings, seeding sample holdings if empty."""
     rows = store.list_portfolio_holdings(owner_id)
@@ -39,7 +39,7 @@ def get_saved_portfolio_holdings(
 @router.post("/holdings", response_model=PortfolioHoldingItem)
 def upsert_portfolio_holding(
     holding: PortfolioHoldingItem,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> PortfolioHoldingItem:
     """Create or update a portfolio holding in persistent storage."""
     saved = store.upsert_portfolio_holding(owner_id, holding.model_dump())
@@ -49,7 +49,7 @@ def upsert_portfolio_holding(
 @router.put("/holdings", response_model=list[PortfolioHoldingItem])
 def replace_portfolio_holdings(
     payload: PortfolioHoldingsReplaceRequest,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> list[PortfolioHoldingItem]:
     """Replace the caller's full persisted portfolio holdings list."""
     rows = store.replace_portfolio_holdings(owner_id, [h.model_dump() for h in payload.holdings])
@@ -59,7 +59,7 @@ def replace_portfolio_holdings(
 @router.delete("/holdings/{holding_id}", response_model=dict)
 def delete_portfolio_holding(
     holding_id: str,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> dict:
     """Delete a persisted portfolio holding owned by caller."""
     deleted = store.delete_portfolio_holding(owner_id, holding_id)
@@ -70,7 +70,7 @@ def delete_portfolio_holding(
 
 @router.post("/holdings/reset", response_model=list[PortfolioHoldingItem])
 def reset_portfolio_holdings(
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> list[PortfolioHoldingItem]:
     """Reset persisted portfolio holdings to the default sample list."""
     seeded = [h.model_dump() for h in portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO]

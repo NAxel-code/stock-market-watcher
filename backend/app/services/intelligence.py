@@ -9,19 +9,19 @@ Uses free, zero-API-key live sources:
 - yfinance 1-year monthly closes for 10-Month SMA trend signals and live portfolio stress tests
 """
 
-from concurrent.futures import ThreadPoolExecutor
 import csv
-from datetime import date, datetime, timezone
-from email.utils import parsedate_to_datetime
 import io
 import logging
-from typing import Any
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime
+from email.utils import parsedate_to_datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from cachetools import TTLCache
 import httpx
 import yfinance as yf
+from cachetools import TTLCache
 
 from app.services.market_universe import MarketParam, markets_for, tickers_for
 
@@ -37,7 +37,7 @@ _HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; StockPulse/1.0)"}
 
 def _fetch_us_treasury_curve() -> dict[str, Any]:
     """Fetch official US Treasury par yield curve (latest vs ~1 month ago)."""
-    year = datetime.now(timezone.utc).year
+    year = datetime.now(UTC).year
     url = (
         f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
         f"daily-treasury-rates.csv/{year}/all?type=daily_treasury_yield_curve&page&_format=csv"
@@ -102,7 +102,7 @@ def _fetch_us_treasury_curve() -> dict[str, Any]:
 
     return {
         "source": "Yahoo Finance Treasury Indices (Fallback)",
-        "as_of_date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "as_of_date": datetime.now(UTC).strftime("%Y-%m-%d"),
         "curve": curve,
         "spread_10y_2y": None,
     }
@@ -248,7 +248,7 @@ def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     ]
 
     data = {
-        "as_of": datetime.now(timezone.utc).isoformat(),
+        "as_of": datetime.now(UTC).isoformat(),
         "market": market,
         "treasury": treasury,
         "mas": mas,
@@ -279,12 +279,12 @@ def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str
                 if not title or not link:
                     continue
 
-                pub_iso = datetime.now(timezone.utc).isoformat()
+                pub_iso = datetime.now(UTC).isoformat()
                 pub_display = "LIVE"
                 if pub_raw:
                     try:
                         dt = parsedate_to_datetime(pub_raw)
-                        pub_iso = dt.astimezone(timezone.utc).isoformat()
+                        pub_iso = dt.astimezone(UTC).isoformat()
                         pub_display = dt.astimezone(ZoneInfo("Asia/Singapore")).strftime("%d %b · %H:%M SGT")
                     except Exception:
                         pass
@@ -358,7 +358,7 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
         filtered = unique_items
 
     result = {
-        "as_of": datetime.now(timezone.utc).isoformat(),
+        "as_of": datetime.now(UTC).isoformat(),
         "lens": lens,
         "market": market,
         "count": len(filtered[:30]),
@@ -594,7 +594,7 @@ def get_live_models_overview(base_currency: str = "USD", market: MarketParam = "
         stress_tests = [t for t in stress_tests if t["market"] == market]
 
     result = {
-        "as_of": datetime.now(timezone.utc).isoformat(),
+        "as_of": datetime.now(UTC).isoformat(),
         "market": market,
         "base_currency": currency,
         "total_value_base": analysis.total_value_base,
