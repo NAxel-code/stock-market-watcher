@@ -1,17 +1,17 @@
 from fastapi import APIRouter, Depends, Query, Response
 
 from app.core.security import require_admin
-
 from app.models.schemas import (
     FXRatesResponse,
+    MarketsOverviewResponse,
     MarketStatusResponse,
     MarketSummaryResponse,
-    MarketsOverviewResponse,
     MoversResponse,
     ScreenerResponse,
     SectorsResponse,
 )
-from app.services import data_collector, intelligence, market_layers, markets_screen, yahoo_finance as yf_service
+from app.services import data_collector, intelligence, market_layers, markets_screen
+from app.services import yahoo_finance as yf_service
 from app.services.market_universe import parse_market
 
 MARKET_QUERY = Query(default="GLOBAL", description="Market layer: GLOBAL, US, SGX, IDX")

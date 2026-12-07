@@ -10,7 +10,7 @@ Consolidates Multi-Asset Market Intelligence:
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from cachetools import TTLCache
@@ -195,7 +195,7 @@ def get_markets_overview() -> MarketsOverviewResponse:
     if "overview" in _overview_cache:
         return _overview_cache["overview"]
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
 
     all_configs = INDICES_CONFIG + ETFS_CONFIG + FX_CONFIG + COMMODITIES_CONFIG
     symbols_to_fetch = [cfg["ticker"] for cfg in all_configs if not cfg.get("is_synthetic")]

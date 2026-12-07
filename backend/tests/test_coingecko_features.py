@@ -1,5 +1,5 @@
-from app.services.yahoo_finance import _enrich_quote_metadata, DEFAULT_SECTORS
 from app.models.schemas import StockQuoteResponse
+from app.services.yahoo_finance import _enrich_quote_metadata
 
 
 def test_distance_from_52w_high_and_low() -> None:

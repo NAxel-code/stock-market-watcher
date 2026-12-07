@@ -2,7 +2,7 @@
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import yfinance as yf
@@ -765,7 +765,7 @@ def get_live_fx_rates() -> FXRatesResponse:
     cache_key = "live_fx"
     if cache_key in _fx_cache:
         rates = [FXRateItem(**r) for r in _fx_cache[cache_key]]
-        return FXRatesResponse(rates=rates, as_of=datetime.now(timezone.utc).isoformat())
+        return FXRatesResponse(rates=rates, as_of=datetime.now(UTC).isoformat())
 
     def _fetch_pair(pair_info: tuple[str, str, str, str]) -> FXRateItem | None:
         pair_name, from_curr, to_curr, symbol = pair_info
@@ -813,5 +813,5 @@ def get_live_fx_rates() -> FXRatesResponse:
         items = fallback
 
     _fx_cache[cache_key] = [i.model_dump() for i in items]
-    return FXRatesResponse(rates=items, as_of=datetime.now(timezone.utc).isoformat())
+    return FXRatesResponse(rates=items, as_of=datetime.now(UTC).isoformat())
 
