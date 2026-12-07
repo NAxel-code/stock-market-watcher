@@ -10,9 +10,9 @@ import { PriceAlertDialog } from '@/components/features/PriceAlertDialog'
 import { MultiHorizonReturns } from '@/components/features/MultiHorizonReturns'
 import { AnalysisDeskTab } from '@/components/features/AnalysisDeskTab'
 import { Button } from '@/components/ui/button'
-import { formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
+import { formatConvertedPrice, formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
 import { useListingOf } from '@/lib/instruments'
-import { convertCurrency, formatConvertedPrice } from '@/lib/currency'
+import { convertCurrency } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { TrendingUp, TrendingDown, Plus, Minus, ShieldAlert, Compass, BarChart2 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -279,7 +279,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
               {quote.tick_size && (
                 <div>
                   <span className="text-[#71717a]">Tick: </span>
-                  <span className="tabular-nums text-[#f4f4f5]">Rp {quote.tick_size}</span>
+                  <span className="tabular-nums text-[#f4f4f5]">{formatCurrency(quote.tick_size, stockCurrency)}</span>
                 </div>
               )}
             </div>

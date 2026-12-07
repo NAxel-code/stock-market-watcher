@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
   convertCurrency,
-  formatConvertedPrice,
   normalizePairKey,
 } from './currency'
 
@@ -44,12 +43,6 @@ describe('currency utilities', () => {
     // EUR -> USD -> IDR with fallback
     const eurRates = { 'EUR/USD': 1.1, 'USD/IDR': 16000 }
     expect(convertCurrency(10, 'EUR', 'IDR', eurRates)).toBeCloseTo(176000, 1)
-  })
-
-  it('formats converted prices with currency symbols and approx sign', () => {
-    expect(formatConvertedPrice(160800, 'IDR')).toBe('≈ Rp 160.800')
-    expect(formatConvertedPrice(49.44, 'USD')).toBe('≈ $49.44')
-    expect(formatConvertedPrice(66.5, 'SGD')).toBe('≈ S$ 66.50')
   })
 
   it('returns null on invalid amounts or unconvertible pairs', () => {

@@ -7,6 +7,7 @@ import { fetchBatchQuotes, fetchMacroIntelligence } from '@/lib/api'
 import { layerApiParam, type Layer, type Market } from '@/lib/markets'
 import { cn } from '@/lib/utils'
 import { useUIStore } from '@/stores/useUIStore'
+import { formatNumber } from '@/lib/formatters'
 
 const WHY_IT_MATTERS: Record<Market, { en: string; id: string }> = {
   US: {
@@ -58,7 +59,7 @@ function Commodities() {
                 {q ? (
                   <>
                     <span className="font-mono tabular-nums text-[#e4e4e7]">
-                      {q.current_price.toLocaleString('en-US', { maximumFractionDigits: 2 })} <span className="text-[#52525b]">{c.unit}</span>
+                      {formatNumber(q.current_price, 2)} <span className="text-[#52525b]">{c.unit}</span>
                     </span>
                     <Change value={q.change_percent} className="w-16 text-right" />
                   </>
@@ -160,7 +161,7 @@ export function MacroPage({ layer }: { layer: Layer }) {
                 <div key={item.ticker} className="rounded-lg border border-[#1f1f23] bg-[#0c0c0f] p-3">
                   <div className="font-mono text-xs text-[#71717a]">{item.ticker.replace('=X', '')}</div>
                   <div className="mt-1 text-lg font-semibold tabular-nums text-[#f4f4f5]">
-                    {item.price.toLocaleString('en-US', { maximumFractionDigits: item.price > 100 ? 2 : 4 })}
+                    {formatNumber(item.price, item.price > 100 ? 2 : 4)}
                   </div>
                   <Change value={item.change_percent} className="text-xs" />
                 </div>

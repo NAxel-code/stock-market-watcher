@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { RefreshCw, AlertTriangle } from 'lucide-react'
 import { useUIStore } from '@/stores/useUIStore'
 import { fetchCalendarEvents } from '@/lib/api'
+import { formatEventTitle } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { layerApiParam, type Layer } from '@/lib/markets'
 import { layerEyebrow } from '@/components/layers/shared'
@@ -143,7 +144,7 @@ export function CalendarPage({ layer }: { layer: Layer }) {
                     <td className="py-2.5 text-[#f4f4f5]">
                       {ev.ticker ? (
                         <Link href={`/stocks/${encodeURIComponent(ev.ticker)}`} className="hover:underline">
-                          {ev.event}
+                          {formatEventTitle(ev)}
                         </Link>
                       ) : (
                         <a href={ev.source_url} target="_blank" rel="noopener noreferrer" className="hover:underline">

@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react'
 import { Activity, Layers, RefreshCw, Info, ChevronDown, ChevronUp } from 'lucide-react'
 import { useWatchlistCorrelation } from '@/hooks/useWatchlistCorrelation'
 import { useUIStore } from '@/stores/useUIStore'
+import { bareTicker } from '@/lib/formatters'
 import { registryStocks, useInstrumentStore, type ListingMarket } from '@/lib/instruments'
 
 interface DenoisedCorrelationHeatmapProps {
@@ -221,7 +222,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
                           key={colTicker}
                           className="p-1.5 text-center text-[10px] font-mono font-bold text-zinc-300 border-b border-zinc-800/80 min-w-[54px]"
                         >
-                          {colTicker.replace('.JK', '')}
+                          {bareTicker(colTicker)}
                         </th>
                       ))}
                     </tr>
@@ -230,7 +231,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
                     {tickers.map((rowTicker, rowIndex) => (
                       <tr key={rowTicker} className="hover:bg-zinc-800/30 transition-colors">
                         <td className="p-1.5 text-[11px] font-mono font-bold text-zinc-300 border-r border-zinc-800/60 whitespace-nowrap">
-                          {rowTicker.replace('.JK', '')}
+                          {bareTicker(rowTicker)}
                         </td>
                         {tickers.map((colTicker, colIndex) => {
                           const val = matrix[rowIndex]?.[colIndex] ?? 0

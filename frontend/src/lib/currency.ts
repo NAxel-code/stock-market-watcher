@@ -95,26 +95,3 @@ export function convertCurrency(
 
   return null
 }
-
-/**
- * Format converted price with approx symbol (≈)
- */
-export function formatConvertedPrice(
-  amount: number,
-  currency: DisplayCurrency | string
-): string {
-  const curr = currency.toUpperCase()
-  if (curr === 'IDR') {
-    return `≈ Rp ${Math.round(amount).toLocaleString('id-ID')}`
-  }
-  if (curr === 'SGD') {
-    return `≈ S$ ${amount.toLocaleString('en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  }
-  if (curr === 'USD') {
-    return `≈ $${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  }
-  if (curr === 'JPY') {
-    return `≈ ¥${Math.round(amount).toLocaleString('ja-JP')}`
-  }
-  return `≈ ${amount.toFixed(2)} ${curr}`
-}

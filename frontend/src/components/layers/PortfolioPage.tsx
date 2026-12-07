@@ -25,7 +25,7 @@ import {
   upsertPersistedHolding,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { formatCurrency } from '@/lib/formatters'
+import { formatCurrency, formatNumber } from '@/lib/formatters'
 import type {
   PortfolioHoldingItem,
   PortfolioAnalysisResponse,
@@ -630,15 +630,15 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                           </td>
 
                           <td className="py-3 px-3 text-right text-[#f4f4f5]">
-                            {p.holding.shares.toLocaleString()}
+                            {formatNumber(p.holding.shares, 0)}
                           </td>
 
                           <td className="py-3 px-3 text-right text-[#71717a]">
-                            {p.holding.currency} {p.holding.cost_basis.toLocaleString()}
+                            {formatCurrency(p.holding.cost_basis, p.holding.currency)}
                           </td>
 
                           <td className="py-3 px-3 text-right text-[#f4f4f5] font-semibold">
-                            {p.holding.currency} {p.current_price.toLocaleString()}
+                            {formatCurrency(p.current_price, p.holding.currency)}
                           </td>
 
                           <td className="py-3 px-4 text-right text-[#f4f4f5] font-bold">
@@ -675,7 +675,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                             {p.unrealized_pnl_percent.toFixed(2)}%
                             <div className="text-[10px] font-normal text-[#71717a]">
                               {posProfit ? '+' : ''}
-                              {baseCurrency} {p.unrealized_pnl_base.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                              {formatCurrency(p.unrealized_pnl_base, baseCurrency)}
                             </div>
                           </td>
 
@@ -744,13 +744,13 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                         <div>
                           <span className="text-[10px] text-[#71717a]">Holdings</span>
                           <p className="font-semibold text-[#f4f4f5]">
-                            {p.holding.shares.toLocaleString()} @ {p.holding.currency} {p.holding.cost_basis}
+                            {formatNumber(p.holding.shares, 0)} @ {formatCurrency(p.holding.cost_basis, p.holding.currency)}
                           </p>
                         </div>
                         <div className="text-right">
                           <span className="text-[10px] text-[#71717a]">Current Value ({baseCurrency})</span>
                           <p className="font-bold text-[#f4f4f5]">
-                            {baseCurrency} {p.current_value_base.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                            {formatCurrency(p.current_value_base, baseCurrency)}
                           </p>
                         </div>
                       </div>
@@ -775,7 +775,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                           <span className="text-[10px] text-[#71717a]">Total P&L</span>
                           <p className={cn('font-bold', posProfit ? 'text-emerald-400' : 'text-red-400')}>
                             {posProfit ? '+' : ''}
-                            {p.unrealized_pnl_percent.toFixed(2)}% ({baseCurrency} {p.unrealized_pnl_base.toFixed(0)})
+                            {p.unrealized_pnl_percent.toFixed(2)}% ({formatCurrency(p.unrealized_pnl_base, baseCurrency)})
                           </p>
                         </div>
                       </div>

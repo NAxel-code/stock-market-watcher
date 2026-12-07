@@ -6,7 +6,7 @@ import { SessionBar, SessionDot } from '@/components/features/SessionBar'
 import { Change, ErrorState, LayerHeader, LoadingRows, MarketBadge, Panel, StockTable } from '@/components/layers/shared'
 import { useMovers, useScreener } from '@/hooks/useLayerData'
 import { fetchBatchQuotes, fetchCalendarEvents } from '@/lib/api'
-import { formatCurrency, formatIndexPoints } from '@/lib/formatters'
+import { formatCurrency, formatEventTitle, formatIndexPoints } from '@/lib/formatters'
 import {
   MARKETS,
   MARKET_META,
@@ -76,7 +76,7 @@ function UpcomingEvents({ layer }: { layer: Layer }) {
           {events.map((e) => (
             <li key={`${e.ticker}-${e.type}-${e.date_iso}`} className="flex items-baseline justify-between gap-3 py-2">
               <span className="w-24 shrink-0 font-mono text-xs text-[#a1a1aa]">{e.date_label}</span>
-              <span className="flex-1 truncate text-[#e4e4e7]">{e.event}</span>
+              <span className="flex-1 truncate text-[#e4e4e7]">{formatEventTitle(e)}</span>
               <span className="font-mono text-[10px] text-[#71717a]">{e.status}</span>
             </li>
           ))}

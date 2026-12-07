@@ -14,7 +14,8 @@ import {
 } from '@/components/ui/command'
 import { searchTickers } from '@/lib/api'
 import { useListingOf } from '@/lib/instruments'
-import { convertCurrency, formatConvertedPrice } from '@/lib/currency'
+import { convertCurrency } from '@/lib/currency'
+import { formatConvertedPrice, formatNumber } from '@/lib/formatters'
 import { useUIStore } from '@/stores/useUIStore'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -70,7 +71,7 @@ export function SearchCommand() {
       toCurr,
       result,
       formattedResult: formatConvertedPrice(result, toCurr),
-      unitRateText: unitRate ? `1 ${fromCurr} = ${unitRate >= 100 ? Math.round(unitRate).toLocaleString() : unitRate.toFixed(4)} ${toCurr}` : null,
+      unitRateText: unitRate ? `1 ${fromCurr} = ${formatNumber(unitRate, unitRate >= 100 ? 0 : 4)} ${toCurr}` : null,
     }
   }, [query, fxRates])
 
@@ -181,7 +182,7 @@ export function SearchCommand() {
                   </div>
                   <div>
                     <div className="text-xs font-mono font-bold text-[#f4f4f5]">
-                      {fxConversion.amount.toLocaleString()} {fxConversion.fromCurr}
+                      {formatNumber(fxConversion.amount, 0)} {fxConversion.fromCurr}
                     </div>
                     {fxConversion.unitRateText && (
                       <div className="text-[10px] font-mono text-[#71717a]">

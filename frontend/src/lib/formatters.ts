@@ -1,44 +1,45 @@
 import { listingOf } from '@/lib/instruments'
 import { getTickerMarket } from '@/lib/markets'
 
-/** With no known currency (`null`) the amount is shown without a symbol rather than with a guessed one. */
+/**
+ * S5: the one home for number formatting. Rupiah has no decimals and comma grouping (Rp 6,100); Singapore
+ * prices under S$1 keep three decimals, the SGX tick (S$0.515); everything else two. With no known currency
+ * (`null`) the amount is shown without a symbol rather than with a guessed one.
+ */
 export function formatCurrency(value: number, currency: string | null = 'USD'): string {
-  if (currency === null) {
-    return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
-  }
+  if (currency === null) return formatNumber(value, 2)
   const curr = currency.toUpperCase()
-  // Indonesian Rupiah: formatted without decimals in ID locale
-  if (curr === 'IDR') {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(value)
-  }
-  // Singapore Dollar: explicit S$ prefix so it never collapses into ambiguous "$"
-  if (curr === 'SGD') {
-    const absFormatted = new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(Math.abs(value))
-    return value < 0 ? `-S$${absFormatted}` : `S$${absFormatted}`
-  }
-  // Japanese Yen: ¥
-  if (curr === 'JPY') {
-    return new Intl.NumberFormat('ja-JP', {
-      style: 'currency',
-      currency: 'JPY',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(value)
-  }
+  const sign = value < 0 ? '-' : ''
+  const abs = Math.abs(value)
+  if (curr === 'IDR') return `${sign}Rp ${formatNumber(Math.round(abs), 0)}`
+  if (curr === 'SGD') return `${sign}S$${formatNumber(abs, abs > 0 && abs < 1 ? 3 : 2)}`
+  if (curr === 'JPY') return `${sign}¥${formatNumber(Math.round(abs), 0)}`
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: curr,
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value)
+}
+
+/** Plain number with comma grouping and a fixed number of decimals. */
+export function formatNumber(value: number, decimals = 2): string {
+  return new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value)
+}
+
+/** An amount converted into another currency, marked as approximate. */
+export function formatConvertedPrice(amount: number, currency: string): string {
+  return `≈ ${formatCurrency(amount, currency)}`
+}
+
+/** S5: ticker without its Yahoo exchange code (BBCA.JK -> BBCA, D05.SI -> D05) for event lists and grids. */
+export function bareTicker(ticker: string): string {
+  return ticker.replace(/\.(JK|SI|L)$/i, '')
+}
+
+/** Calendar event title with the bare ticker (the API writes "BBCA.JK Earnings Release"). */
+export function formatEventTitle(event: { event: string; ticker: string | null }): string {
+  return event.ticker ? event.event.replace(event.ticker, bareTicker(event.ticker)) : event.event
 }
 
 export function formatCompactCurrency(value: number, currency = 'USD'): string {
