@@ -10,7 +10,6 @@ import {
   formatPercent,
   formatVolume,
   formatMarketCap,
-  isMarketOpen,
   calculateLotValue,
   calculateEstimatedFee,
   getIdxTickSize,
@@ -99,11 +98,6 @@ describe('formatters utility', () => {
     expect(formatMarketCap(50e9)).toBe('$50.00B')
     expect(formatMarketCap(1.2e12, 'IDR')).toBe('Rp 1.20 T')
     expect(formatMarketCap(undefined)).toBe('N/A')
-  })
-
-  it('calculates market status boolean without throwing', () => {
-    const isOpen = isMarketOpen()
-    expect(typeof isOpen).toBe('boolean')
   })
 
   it('calculates Indonesian lot values (1 lot = 100 shares)', () => {

@@ -114,17 +114,6 @@ export function formatMarketCap(value?: number, currency = 'USD'): string {
   return `$${value.toFixed(2)}`
 }
 
-export function isMarketOpen(): boolean {
-  const now = new Date()
-  const utcHour = now.getUTCHours()
-  const utcMinute = now.getUTCMinutes()
-  const utcDay = now.getUTCDay() // 0=Sun, 6=Sat
-  // NYSE: 14:30-21:00 UTC, Mon-Fri
-  if (utcDay === 0 || utcDay === 6) return false
-  const minutesSinceMidnight = utcHour * 60 + utcMinute
-  return minutesSinceMidnight >= 870 && minutesSinceMidnight <= 1260 // 14:30 to 21:00
-}
-
 /** Calculate total stock value for Indonesian lot size (1 lot = 100 shares) */
 export function calculateLotValue(pricePerShare: number, lots: number): number {
   return pricePerShare * lots * 100
