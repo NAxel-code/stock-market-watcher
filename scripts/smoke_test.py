@@ -9,10 +9,14 @@ Opens the stock page for AAPL, NVDA, D05.SI, ES3.SI, BBCA.JK and GOTO.JK and che
 Run against a local or staging deployment:
     python scripts/smoke_test.py --base-url http://localhost:3000 --api-url http://localhost:8000
 Exits non-zero if any check fails.
+
+For a Vercel preview behind Deployment Protection, set VERCEL_AUTOMATION_BYPASS_SECRET;
+it is sent as the x-vercel-protection-bypass header on every request.
 """
 
 import argparse
 import json
+import os
 import sys
 import urllib.request
 
@@ -29,8 +33,16 @@ def listing_symbol(ticker: str) -> str:
     return "$"
 
 
+BYPASS_HEADERS = (
+    {"x-vercel-protection-bypass": os.environ["VERCEL_AUTOMATION_BYPASS_SECRET"]}
+    if os.environ.get("VERCEL_AUTOMATION_BYPASS_SECRET")
+    else {}
+)
+
+
 def company_name(api_url: str, ticker: str) -> str:
-    with urllib.request.urlopen(f"{api_url}/api/v1/stocks/{ticker}/quote", timeout=20) as resp:
+    req = urllib.request.Request(f"{api_url}/api/v1/stocks/{ticker}/quote", headers=BYPASS_HEADERS)
+    with urllib.request.urlopen(req, timeout=20) as resp:
         return json.load(resp)["company_name"]
 
 
@@ -46,7 +58,7 @@ def main() -> int:
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, channel=args.channel)
-        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        context = browser.new_context(viewport={"width": 1440, "height": 900}, extra_http_headers=BYPASS_HEADERS)
         # Show prices in each listing's own currency so the symbol check is meaningful.
         context.add_init_script(
             "localStorage.setItem('stockpulse-ui-store', JSON.stringify({state: {displayCurrency: 'NATIVE'}, version: 0}))"
