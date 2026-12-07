@@ -43,12 +43,13 @@ BYPASS_HEADERS = (
 def company_name(api_url: str, ticker: str) -> str:
     req = urllib.request.Request(f"{api_url}/api/v1/stocks/{ticker}/quote", headers=BYPASS_HEADERS)
     with urllib.request.urlopen(req, timeout=20) as resp:
-        body = resp.read()
+        body, final_url, status = resp.read(), resp.geturl(), resp.status
     try:
         return json.loads(body)["company_name"]
     except ValueError:
         sys.exit(
-            f"{req.full_url} did not return JSON (got {body[:60]!r}). "
+            f"{req.full_url} did not return JSON: HTTP {status} from {final_url.split('?')[0]} "
+            f"(got {body[:60]!r}). "
             "If this is a protected Vercel preview, set VERCEL_AUTOMATION_BYPASS_SECRET."
         )
 
