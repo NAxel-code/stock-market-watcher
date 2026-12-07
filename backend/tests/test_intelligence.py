@@ -79,6 +79,12 @@ def test_market_calendar_endpoint(client) -> None:
         assert len(body["events"]) >= 1
 
 
+def _fx_ok(ccy: str) -> dict:
+    rates = {"SGD": 1.3, "IDR": 16000.0, "JPY": 150.0, "EUR": 0.9}
+    return {"currency": ccy, "symbol": ccy, "rate": rates[ccy], "previous_close": rates[ccy],
+            "as_of": "2026-12-08T00:00:00+00:00", "status": "ok", "reason": None}
+
+
 def test_market_models_endpoint(client) -> None:
     intelligence._models_cache.clear()
     dates = pd.date_range("2026-01-31", periods=12, freq="ME")
@@ -93,7 +99,10 @@ def test_market_models_endpoint(client) -> None:
 
     app.dependency_overrides[require_admin] = lambda: {"id": "admin", "email": "admin@x.test", "role": "admin"}
     try:
-        with patch("app.services.intelligence.yf.Ticker", return_value=_MockTicker()):
+        with (
+            patch("app.services.intelligence.yf.Ticker", return_value=_MockTicker()),
+            patch("app.services.fx._fetch_leg", side_effect=_fx_ok),
+        ):
             resp = client.get("/api/v1/market/models?base_currency=USD")
     finally:
         app.dependency_overrides.pop(require_admin, None)

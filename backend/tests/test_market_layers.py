@@ -173,11 +173,29 @@ def test_macro_market_scoping() -> None:
     assert [b["market"] for b in glob["central_banks"]] == ["US", "SGX", "IDX"]
 
 
+def _fx_ok(ccy: str) -> dict:
+    rates = {"SGD": 1.3, "IDR": 16000.0, "JPY": 150.0, "EUR": 0.9}
+    return {"currency": ccy, "symbol": ccy, "rate": rates[ccy], "previous_close": rates[ccy],
+            "as_of": "2026-12-08T00:00:00+00:00", "status": "ok", "reason": None}
+
+
 def test_models_market_scoping() -> None:
     intelligence._models_cache.clear()
-    with patch("app.services.intelligence.yf.Ticker", side_effect=Exception("offline")):
+    with (
+        patch("app.services.intelligence.yf.Ticker", side_effect=Exception("offline")),
+        patch("app.services.fx._fetch_leg", side_effect=_fx_ok),
+    ):
         res = intelligence.get_live_models_overview(base_currency="USD", market="IDX")
     assert res["market"] == "IDX"
     assert {s["ticker"] for s in res["trend_signals"]} == {"^JKSE", "^JKLQ45", "EIDO"}
     assert all(s["signal"] == "UNAVAILABLE" for s in res["trend_signals"])
     assert [t["market"] for t in res["stress_tests"]] == ["IDX"]
+
+
+def test_models_without_fx_keeps_trend_signals_and_marks_portfolio_not_connected() -> None:
+    intelligence._models_cache.clear()
+    with patch("app.services.intelligence.yf.Ticker", side_effect=Exception("offline")):
+        res = intelligence.get_live_models_overview(base_currency="USD", market="IDX")
+    assert res["trend_signals"]
+    assert res["portfolio_status"]["status"] == "not_connected"
+    assert res["concentration"] is None and res["stress_tests"] == [] and res["total_value_base"] is None

@@ -487,7 +487,8 @@ export interface CalendarEventsResponse {
 export interface ModelsOverviewResponse {
   as_of: string
   base_currency: string
-  total_value_base: number
+  total_value_base: number | null
+  portfolio_status?: { status: 'ok' | 'not_connected'; reason: string | null }
   trend_signals: Array<{
     ticker: string
     asset: string
@@ -502,7 +503,7 @@ export interface ModelsOverviewResponse {
     largest_ticker: string | null
     largest_pct: number
     by_currency: Record<string, number>
-  }
+  } | null
   stress_tests: Array<{
     scenario: string
     market?: 'US' | 'SGX' | 'IDX'

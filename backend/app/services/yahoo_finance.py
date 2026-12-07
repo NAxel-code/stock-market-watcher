@@ -39,7 +39,6 @@ _history_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=300, ttl=3600)
 _search_cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(maxsize=200, ttl=600)
 _market_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=50, ttl=120)
 _sparkline_cache: TTLCache[str, list[float]] = TTLCache(maxsize=1000, ttl=3600)
-_fx_cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(maxsize=20, ttl=120)
 
 # Stale cache fallback
 _stale_quote_cache: dict[str, dict[str, Any]] = {}
@@ -756,68 +755,22 @@ def get_technical_desk_backtest(
         raise ExternalAPIError(f"Failed to run backtest for {ticker}") from exc
 
 
-FX_PAIRS = [
-    ("USD/SGD", "USD", "SGD", "USDSGD=X"),
-    ("USD/IDR", "USD", "IDR", "USDIDR=X"),
-    ("USD/JPY", "USD", "JPY", "USDJPY=X"),
-    ("SGD/IDR", "SGD", "IDR", "SGDIDR=X"),
-    ("SGD/JPY", "SGD", "JPY", "SGDJPY=X"),
-    ("EUR/USD", "EUR", "USD", "EURUSD=X"),
-]
-
-
 def get_live_fx_rates() -> FXRatesResponse:
-    """Fetch real-time foreign exchange cross rates concurrently."""
-    cache_key = "live_fx"
-    if cache_key in _fx_cache:
-        rates = [FXRateItem(**r) for r in _fx_cache[cache_key]]
-        return FXRatesResponse(rates=rates, as_of=datetime.now(UTC).isoformat())
+    """Connected pairs from the FX service (D4); a pair that is not connected is left out, never faked."""
+    from app.services import fx
 
-    def _fetch_pair(pair_info: tuple[str, str, str, str]) -> FXRateItem | None:
-        pair_name, from_curr, to_curr, symbol = pair_info
-        try:
-            t = yf.Ticker(symbol)
-            fast = getattr(t, "fast_info", None)
-            rate = 0.0
-            prev_close = 0.0
-            if fast:
-                rate = _safe_float(getattr(fast, "last_price", None))
-                prev_close = _safe_float(getattr(fast, "previous_close", None))
-            if rate == 0.0:
-                h = t.history(period="5d", interval="1d")
-                if not h.empty and len(h) >= 1:
-                    rate = round(_safe_float(h["Close"].iloc[-1]), 4)
-                    prev_close = round(_safe_float(h["Close"].iloc[-2]) if len(h) >= 2 else rate, 4)
-
-            change = round(rate - prev_close, 4) if prev_close > 0 else 0.0
-            change_pct = round((change / prev_close) * 100, 2) if prev_close > 0 else 0.0
-            return FXRateItem(
-                pair=pair_name,
-                from_currency=from_curr,
-                to_currency=to_curr,
-                rate=round(rate, 4) if "IDR" not in to_curr else round(rate, 2),
-                change=change,
-                change_percent=change_pct,
-            )
-        except Exception as exc:
-            logger.debug("Failed to fetch FX pair %s: %s", symbol, exc)
-            return None
-
-    with ThreadPoolExecutor(max_workers=len(FX_PAIRS)) as ex:
-        items = [i for i in ex.map(_fetch_pair, FX_PAIRS) if i is not None]
-
-    if not items:
-        # Fallback rates in case network is down
-        fallback = [
-            FXRateItem(pair="USD/SGD", from_currency="USD", to_currency="SGD", rate=1.3450, change=0.001, change_percent=0.07),
-            FXRateItem(pair="USD/IDR", from_currency="USD", to_currency="IDR", rate=15850.0, change=-25.0, change_percent=-0.16),
-            FXRateItem(pair="USD/JPY", from_currency="USD", to_currency="JPY", rate=154.20, change=0.35, change_percent=0.23),
-            FXRateItem(pair="SGD/IDR", from_currency="SGD", to_currency="IDR", rate=11785.0, change=-10.0, change_percent=-0.08),
-            FXRateItem(pair="SGD/JPY", from_currency="SGD", to_currency="JPY", rate=114.65, change=0.15, change_percent=0.13),
-            FXRateItem(pair="EUR/USD", from_currency="EUR", to_currency="USD", rate=1.0520, change=0.0005, change_percent=0.05),
-        ]
-        items = fallback
-
-    _fx_cache[cache_key] = [i.model_dump() for i in items]
-    return FXRatesResponse(rates=items, as_of=datetime.now(UTC).isoformat())
+    snap = fx.snapshot()
+    items = [
+        FXRateItem(
+            pair=p["pair"],
+            from_currency=p["from_currency"],
+            to_currency=p["to_currency"],
+            rate=round(p["rate"], 2 if p["to_currency"] == "IDR" else 4),
+            change=round(p["change"] or 0.0, 4),
+            change_percent=round(p["change_percent"] or 0.0, 2),
+        )
+        for p in snap["pairs"]
+        if p["status"] == "ok"
+    ]
+    return FXRatesResponse(rates=items, as_of=snap["as_of"] or datetime.now(UTC).isoformat())
 

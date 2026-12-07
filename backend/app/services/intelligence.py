@@ -23,6 +23,7 @@ import httpx
 import yfinance as yf
 from cachetools import TTLCache
 
+from app.services.fx import FXUnavailable
 from app.services.market_universe import MarketParam, markets_for, tickers_for
 
 logger = logging.getLogger(__name__)
@@ -534,79 +535,92 @@ def get_live_models_overview(base_currency: str = "USD", market: MarketParam = "
     with ThreadPoolExecutor(max_workers=len(trend_universe)) as pool:
         trend_signals = list(pool.map(_compute_10m_signal, trend_universe))
 
-    # Live portfolio concentration & first-order stress tests
-    analysis = portfolio_engine.analyze_portfolio(
-        holdings=portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO,
-        base_currency=currency,
-    )
-    sorted_holdings = sorted(analysis.holdings, key=lambda h: h.weight_percent, reverse=True)
-    top3 = sorted_holdings[:3]
-    top3_pct = round(sum(h.weight_percent for h in top3), 1)
-    largest = sorted_holdings[0] if sorted_holdings else None
-
-    usd_weight = analysis.allocation.by_currency.get("USD", 0.0)
-    us_tech_weight = sum(
-        h.weight_percent for h in analysis.holdings
-        if h.holding.exchange == "US" and (h.holding.sector or "") == "Technology"
-    )
-    sg_bank_weight = sum(
-        h.weight_percent for h in analysis.holdings
-        if h.holding.exchange == "SGX" and "Financial" in (h.holding.sector or "")
-    )
-    idx_weight = sum(
-        h.weight_percent for h in analysis.holdings
-        if h.holding.exchange == "IDX"
-    )
-
-    total_val = analysis.total_value_base
-    stress_tests = [
-        {
-            "scenario": "USD falls 5% vs base",
-            "market": "US",
-            "hits": f"USD exposure ({usd_weight:.1f}%)",
-            "portfolio_pct": round(-0.05 * usd_weight, 2),
-            "impact_base": round(-0.05 * (usd_weight / 100.0) * total_val, 2),
-        },
-        {
-            "scenario": "US Tech falls 20%",
-            "market": "US",
-            "hits": f"US Tech holdings ({us_tech_weight:.1f}%)",
-            "portfolio_pct": round(-0.20 * us_tech_weight, 2),
-            "impact_base": round(-0.20 * (us_tech_weight / 100.0) * total_val, 2),
-        },
-        {
-            "scenario": "SGX Banks fall 15%",
-            "market": "SGX",
-            "hits": f"SGX Financials ({sg_bank_weight:.1f}%)",
-            "portfolio_pct": round(-0.15 * sg_bank_weight, 2),
-            "impact_base": round(-0.15 * (sg_bank_weight / 100.0) * total_val, 2),
-        },
-        {
-            "scenario": "IDX Equities fall 15%",
-            "market": "IDX",
-            "hits": f"IDX exposure ({idx_weight:.1f}%)",
-            "portfolio_pct": round(-0.15 * idx_weight, 2),
-            "impact_base": round(-0.15 * (idx_weight / 100.0) * total_val, 2),
-        },
-    ]
-
-    if market != "GLOBAL":
-        stress_tests = [t for t in stress_tests if t["market"] == market]
-
     result = {
         "as_of": datetime.now(UTC).isoformat(),
         "market": market,
         "base_currency": currency,
-        "total_value_base": analysis.total_value_base,
         "trend_signals": trend_signals,
-        "concentration": {
-            "top3_pct": top3_pct,
-            "top3_tickers": [h.holding.ticker for h in top3],
-            "largest_ticker": largest.holding.ticker if largest else None,
-            "largest_pct": largest.weight_percent if largest else 0.0,
-            "by_currency": analysis.allocation.by_currency,
-        },
-        "stress_tests": stress_tests,
     }
+    try:
+        # Live portfolio concentration & first-order stress tests
+        analysis = portfolio_engine.analyze_portfolio(
+            holdings=portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO,
+            base_currency=currency,
+        )
+        sorted_holdings = sorted(analysis.holdings, key=lambda h: h.weight_percent, reverse=True)
+        top3 = sorted_holdings[:3]
+        top3_pct = round(sum(h.weight_percent for h in top3), 1)
+        largest = sorted_holdings[0] if sorted_holdings else None
+
+        usd_weight = analysis.allocation.by_currency.get("USD", 0.0)
+        us_tech_weight = sum(
+            h.weight_percent for h in analysis.holdings
+            if h.holding.exchange == "US" and (h.holding.sector or "") == "Technology"
+        )
+        sg_bank_weight = sum(
+            h.weight_percent for h in analysis.holdings
+            if h.holding.exchange == "SGX" and "Financial" in (h.holding.sector or "")
+        )
+        idx_weight = sum(
+            h.weight_percent for h in analysis.holdings
+            if h.holding.exchange == "IDX"
+        )
+
+        total_val = analysis.total_value_base
+        stress_tests = [
+            {
+                "scenario": "USD falls 5% vs base",
+                "market": "US",
+                "hits": f"USD exposure ({usd_weight:.1f}%)",
+                "portfolio_pct": round(-0.05 * usd_weight, 2),
+                "impact_base": round(-0.05 * (usd_weight / 100.0) * total_val, 2),
+            },
+            {
+                "scenario": "US Tech falls 20%",
+                "market": "US",
+                "hits": f"US Tech holdings ({us_tech_weight:.1f}%)",
+                "portfolio_pct": round(-0.20 * us_tech_weight, 2),
+                "impact_base": round(-0.20 * (us_tech_weight / 100.0) * total_val, 2),
+            },
+            {
+                "scenario": "SGX Banks fall 15%",
+                "market": "SGX",
+                "hits": f"SGX Financials ({sg_bank_weight:.1f}%)",
+                "portfolio_pct": round(-0.15 * sg_bank_weight, 2),
+                "impact_base": round(-0.15 * (sg_bank_weight / 100.0) * total_val, 2),
+            },
+            {
+                "scenario": "IDX Equities fall 15%",
+                "market": "IDX",
+                "hits": f"IDX exposure ({idx_weight:.1f}%)",
+                "portfolio_pct": round(-0.15 * idx_weight, 2),
+                "impact_base": round(-0.15 * (idx_weight / 100.0) * total_val, 2),
+            },
+        ]
+
+        if market != "GLOBAL":
+            stress_tests = [t for t in stress_tests if t["market"] == market]
+
+    except FXUnavailable as exc:
+        # Portfolio figures need FX; without it they are not connected, never converted 1:1.
+        result.update(
+            total_value_base=None,
+            concentration=None,
+            stress_tests=[],
+            portfolio_status={"status": "not_connected", "reason": str(exc)},
+        )
+    else:
+        result.update(
+            total_value_base=analysis.total_value_base,
+            concentration={
+                "top3_pct": top3_pct,
+                "top3_tickers": [h.holding.ticker for h in top3],
+                "largest_ticker": largest.holding.ticker if largest else None,
+                "largest_pct": largest.weight_percent if largest else 0.0,
+                "by_currency": analysis.allocation.by_currency,
+            },
+            stress_tests=stress_tests,
+            portfolio_status={"status": "ok", "reason": None},
+        )
     _models_cache[cache_key] = result
     return result
