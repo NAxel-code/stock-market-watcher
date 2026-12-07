@@ -11,7 +11,7 @@ import logging
 import math
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pandas as pd
 
@@ -22,7 +22,7 @@ from app.models.schemas import (
     PortfolioHoldingItem,
     PortfolioRiskMetrics,
 )
-from app.services import data_collector, registry
+from app.services import data_collector, fx, registry
 from app.services import yahoo_finance as yf_service
 
 logger = logging.getLogger(__name__)
@@ -125,13 +125,6 @@ DEFAULT_INSTITUTIONAL_PORTFOLIO: list[PortfolioHoldingItem] = [
         notes="Domestic SGX index anchor",
     ),
 ]
-
-HISTORICAL_FX_RATES_TO_SGD = {
-    "USD": 1.3350,
-    "SGD": 1.0000,
-    "IDR": 0.000085,
-    "GBP": 1.6850,
-}
 
 
 BETA_BENCHMARK = "VWRA.L"
@@ -245,6 +238,7 @@ def analyze_portfolio(
     total_fees_base = 0.0
     total_stock_alpha_base = 0.0
     total_fx_move_base = 0.0
+    cost_fx_gaps: list[str] = []
 
     for h in holdings:
         q = quotes_map.get(h.ticker)
@@ -258,15 +252,16 @@ def analyze_portfolio(
         current_val_base = conv_current["converted_amount"]
         current_fx_rate = conv_current.get("rate", 1.0)
 
-        if base_currency == "SGD":
-            cost_fx_rate = HISTORICAL_FX_RATES_TO_SGD.get(h.currency, current_fx_rate)
-        else:
-            conv_hist_sgd = HISTORICAL_FX_RATES_TO_SGD.get(h.currency)
-            conv_base_sgd = HISTORICAL_FX_RATES_TO_SGD.get(base_currency)
-            if conv_hist_sgd and conv_base_sgd and conv_base_sgd > 0:
-                cost_fx_rate = conv_hist_sgd / conv_base_sgd
-            else:
-                cost_fx_rate = current_fx_rate
+        # Cost is converted at the FX close on the purchase date (Yahoo), not at a typed-in rate. Without one,
+        # today's rate is used and the response says which holdings show no FX move because of it.
+        try:
+            if not h.purchase_date:
+                raise ValueError("no purchase date")
+            cost_fx_rate = fx.historical_rate(h.currency, base_currency, date.fromisoformat(h.purchase_date))
+        except (ValueError, fx.FXUnavailable) as exc:
+            cost_fx_rate = current_fx_rate
+            if h.currency.upper() != base_currency:
+                cost_fx_gaps.append(f"{h.ticker} ({exc})")
 
         fees_base = h.fees * cost_fx_rate
         cost_val_base = gross_cost_native * cost_fx_rate + fees_base
@@ -353,6 +348,10 @@ def analyze_portfolio(
         market_weight = (market_value / total_value_base * 100.0) if total_value_base > 0 else 0.0
 
     return PortfolioAnalysisResponse(
+        cost_fx_note=(
+            "Cost converted at today's rate, so no FX move is shown, for: " + "; ".join(cost_fx_gaps)
+            if cost_fx_gaps else None
+        ),
         market=market,
         market_value_base=_round(market_value),
         market_weight_percent=_round(market_weight),

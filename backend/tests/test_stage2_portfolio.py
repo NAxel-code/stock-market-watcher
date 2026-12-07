@@ -94,3 +94,17 @@ def test_analyze_endpoint_takes_a_market(client) -> None:
     with patch("app.services.portfolio_engine.analyze_portfolio", return_value=canned) as run:
         assert client.post("/api/v1/portfolio/analyze", json=body).status_code == 200
     assert run.call_args.kwargs["market"] == "IDX"
+
+
+def test_cost_uses_the_fx_close_on_the_purchase_date() -> None:
+    h = _sg("D05.SI", 100).model_copy(update={"purchase_date": "2023-11-20", "cost_basis": 30.0})
+    with patch("app.services.portfolio_engine.fx.historical_rate", return_value=0.74) as hist:
+        res = _analyze([h], {})
+    assert hist.call_args.args == ("SGD", "USD", __import__("datetime").date(2023, 11, 20))
+    p = res.holdings[0]
+    assert p.cost_value_base == round(100 * 30.0 * 0.74, 2) and res.cost_fx_note is None
+
+
+def test_missing_purchase_date_is_reported_not_hidden() -> None:
+    res = _analyze([_sg("D05.SI", 100)], {})
+    assert "D05.SI" in res.cost_fx_note and "no purchase date" in res.cost_fx_note

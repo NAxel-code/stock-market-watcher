@@ -384,6 +384,7 @@ export interface PortfolioAnalysisResponse {
   market?: string | null
   market_value_base?: number | null
   market_weight_percent?: number | null
+  cost_fx_note?: string | null
 }
 
 export interface AuthUserProfile {

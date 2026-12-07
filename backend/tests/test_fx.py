@@ -88,3 +88,23 @@ def test_fx_endpoints(client: TestClient) -> None:
     assert {r["pair"] for r in legacy["rates"]} == {"USD/SGD", "USD/IDR", "SGD/IDR", "EUR/USD"}
     assert down.status_code == 503 and "JPY" in down.json()["detail"]
     assert bad.status_code == 400
+
+
+def test_historical_rate_is_the_close_on_or_before_the_day() -> None:
+    from datetime import date
+    from unittest.mock import MagicMock, patch
+
+    import pandas as pd
+
+    from app.services import fx
+
+    fx._history_cache.clear()
+    days = pd.DatetimeIndex(["2023-11-17", "2023-11-20", "2023-11-21"], tz="UTC")
+    sgd = MagicMock()
+    sgd.history.return_value = pd.DataFrame({"Close": [1.36, 1.34, 1.33]}, index=days)
+    with patch("app.services.fx.yf.Ticker", return_value=sgd):
+        assert fx.historical_rate("USD", "SGD", date(2023, 11, 20)) == 1.34
+        assert fx.historical_rate("SGD", "USD", date(2023, 11, 19)) == pytest.approx(1 / 1.36)  # weekend: Friday's close
+        with pytest.raises(fx.FXUnavailable):
+            fx.historical_rate("USD", "SGD", date(2020, 1, 1))
+    fx._history_cache.clear()

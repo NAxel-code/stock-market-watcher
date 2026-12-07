@@ -414,6 +414,8 @@ class PortfolioAnalysisResponse(BaseModel):
     market: str | None = None
     market_value_base: float | None = None
     market_weight_percent: float | None = None
+    # Holdings whose cost had no FX close for the purchase date (converted at today's rate instead)
+    cost_fx_note: str | None = None
 
 
 class PortfolioAnalyzeRequest(BaseModel):

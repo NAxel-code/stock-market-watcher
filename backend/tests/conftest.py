@@ -16,8 +16,10 @@ def _fresh_fx_snapshot():
     from app.services import fx
 
     fx._snapshot_cache.clear()
+    fx._history_cache.clear()
     yield
     fx._snapshot_cache.clear()
+    fx._history_cache.clear()
 
 
 @pytest.fixture(autouse=True)
