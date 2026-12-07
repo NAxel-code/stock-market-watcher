@@ -13,6 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from app.api.v1 import (
     alerts,
     auth,
+    instruments,
     market,
     portfolio,
     securities,
@@ -86,6 +87,7 @@ app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(securities.router, prefix="/api/v1")
 app.include_router(portfolio.router, prefix="/api/v1")
 app.include_router(stream.router, prefix="/api/v1")
+app.include_router(instruments.router, prefix="/api/v1")
 
 
 @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])

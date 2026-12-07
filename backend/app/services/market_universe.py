@@ -7,6 +7,8 @@ from typing import Literal, NamedTuple
 
 from fastapi import HTTPException
 
+from app.services import registry
+
 Market = Literal["US", "SGX", "IDX"]
 MarketParam = Literal["GLOBAL", "US", "SGX", "IDX"]
 
@@ -19,59 +21,14 @@ class UniverseItem(NamedTuple):
     sector: str
 
 
+# Built from the instrument registry (D5): the stocks of each market, in registry order.
 UNIVERSES: dict[Market, list[UniverseItem]] = {
-    "US": [
-        UniverseItem("AAPL", "Apple", "Technology"),
-        UniverseItem("NVDA", "NVIDIA", "Technology"),
-        UniverseItem("MSFT", "Microsoft", "Technology"),
-        UniverseItem("AMD", "Advanced Micro Devices", "Technology"),
-        UniverseItem("GOOGL", "Alphabet", "Communication"),
-        UniverseItem("META", "Meta Platforms", "Communication"),
-        UniverseItem("NFLX", "Netflix", "Communication"),
-        UniverseItem("DIS", "Walt Disney", "Communication"),
-        UniverseItem("AMZN", "Amazon", "Consumer Cyclical"),
-        UniverseItem("TSLA", "Tesla", "Consumer Cyclical"),
-        UniverseItem("WMT", "Walmart", "Consumer Defensive"),
-        UniverseItem("JPM", "JPMorgan Chase", "Financials"),
-        UniverseItem("V", "Visa", "Financials"),
-        UniverseItem("XOM", "Exxon Mobil", "Energy"),
-        UniverseItem("JNJ", "Johnson & Johnson", "Healthcare"),
-        UniverseItem("LLY", "Eli Lilly", "Healthcare"),
-    ],
-    "SGX": [
-        UniverseItem("D05.SI", "DBS Group", "Financials"),
-        UniverseItem("O39.SI", "OCBC Bank", "Financials"),
-        UniverseItem("U11.SI", "UOB", "Financials"),
-        UniverseItem("S68.SI", "Singapore Exchange", "Financials"),
-        UniverseItem("Z74.SI", "Singtel", "Communication"),
-        UniverseItem("C6L.SI", "Singapore Airlines", "Industrials"),
-        UniverseItem("BN4.SI", "Keppel", "Industrials"),
-        UniverseItem("S63.SI", "ST Engineering", "Industrials"),
-        UniverseItem("C38U.SI", "CapitaLand Integrated Commercial Trust", "Real Estate"),
-        UniverseItem("A17U.SI", "CapitaLand Ascendas REIT", "Real Estate"),
-        UniverseItem("9CI.SI", "CapitaLand Investment", "Real Estate"),
-        UniverseItem("F34.SI", "Wilmar International", "Consumer Defensive"),
-        UniverseItem("Y92.SI", "Thai Beverage", "Consumer Defensive"),
-        UniverseItem("G13.SI", "Genting Singapore", "Consumer Cyclical"),
-    ],
-    "IDX": [
-        UniverseItem("BBCA.JK", "Bank Central Asia", "Financials"),
-        UniverseItem("BBRI.JK", "Bank Rakyat Indonesia", "Financials"),
-        UniverseItem("BMRI.JK", "Bank Mandiri", "Financials"),
-        UniverseItem("BBNI.JK", "Bank Negara Indonesia", "Financials"),
-        UniverseItem("TLKM.JK", "Telkom Indonesia", "Communication"),
-        UniverseItem("ASII.JK", "Astra International", "Industrials"),
-        UniverseItem("GOTO.JK", "GoTo Gojek Tokopedia", "Technology"),
-        UniverseItem("ADRO.JK", "Alamtri Resources Indonesia", "Energy"),
-        UniverseItem("PTBA.JK", "Bukit Asam", "Energy"),
-        UniverseItem("BUMI.JK", "Bumi Resources", "Energy"),
-        UniverseItem("PGAS.JK", "Perusahaan Gas Negara", "Utilities"),
-        UniverseItem("ANTM.JK", "Aneka Tambang", "Basic Materials"),
-        UniverseItem("ICBP.JK", "Indofood CBP", "Consumer Defensive"),
-        UniverseItem("INDF.JK", "Indofood Sukses Makmur", "Consumer Defensive"),
-        UniverseItem("AMRT.JK", "Sumber Alfaria Trijaya", "Consumer Defensive"),
-        UniverseItem("UNVR.JK", "Unilever Indonesia", "Consumer Defensive"),
-    ],
+    market: [
+        UniverseItem(i.ticker, i.name, i.sector)
+        for i in registry.all_instruments()
+        if i.type == "stock" and i.market == market
+    ]
+    for market in MARKETS
 }
 
 INDEX_FOR: dict[Market, str] = {"US": "^GSPC", "SGX": "^STI", "IDX": "^JKSE"}
