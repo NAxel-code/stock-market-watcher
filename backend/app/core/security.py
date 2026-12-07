@@ -23,6 +23,7 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 _EPHEMERAL_DEV_SECRET: str | None = None
 _WORKSPACE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{3,64}$")
+SHARED_OWNER_ID = "ws:default"
 
 
 def _get_jwt_secret() -> str:
@@ -98,7 +99,7 @@ def resolve_owner_id(
     if x_workspace_id and _WORKSPACE_ID_PATTERN.match(x_workspace_id.strip()):
         return f"ws:{x_workspace_id.strip()}"
 
-    return "ws:default"
+    return SHARED_OWNER_ID
 
 
 def get_owner_id(
@@ -107,6 +108,13 @@ def get_owner_id(
 ) -> str:
     """FastAPI dependency returning verified owner scope (`user:<id>` or `ws:<id>`)."""
     return resolve_owner_id(authorization=authorization, x_workspace_id=x_workspace_id)
+
+
+def get_private_owner_id(owner_id: Annotated[str, Depends(get_owner_id)]) -> str:
+    """Owner scope that must be a user or a private workspace, never the shared default (A3)."""
+    if owner_id == SHARED_OWNER_ID:
+        raise HTTPException(status_code=401, detail="Sign in or send a private workspace ID")
+    return owner_id
 
 
 def get_authenticated_user(

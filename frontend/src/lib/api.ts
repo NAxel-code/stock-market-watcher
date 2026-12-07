@@ -58,7 +58,8 @@ export function ensureClientWorkspaceId(): string {
   try {
     let existing = window.localStorage.getItem(WORKSPACE_ID_KEY)
     if (!existing) {
-      existing = `ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      // A3: the workspace ID is the only key to a guest's private holdings, so it must not be guessable.
+      existing = `ws-${crypto.randomUUID()}`
       window.localStorage.setItem(WORKSPACE_ID_KEY, existing)
     }
     return existing
