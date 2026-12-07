@@ -178,20 +178,17 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
             {formatMarketCap(quote.market_cap ? toDisplay(quote.market_cap) : undefined, activeCurrency)}
           </div>
           <div className="text-[10px] text-[#71717a] mt-1">
-            Volume {quote.volume ? formatVolume(quote.volume) : '453M'}
+            Volume {quote.volume ? formatVolume(quote.volume) : '—'}
           </div>
         </div>
 
         <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
           <div className="flex items-center justify-between text-xs mb-1">
             <span className="text-[#71717a] text-[10px] font-semibold">{isId ? 'LABA BERIKUTNYA' : 'NEXT EARNINGS'}</span>
-            <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">EST.</span>
           </div>
-          <div className="text-2xl font-bold text-[#f4f4f5]">
-            Late Feb
-          </div>
+          <div className="text-2xl font-bold text-[#52525b]">—</div>
           <div className="text-[10px] text-[#71717a] mt-1">
-            Q4 FY27 · {isId ? 'tanggal belum pasti' : 'date not confirmed'}
+            {isId ? 'Belum terhubung' : 'Not connected yet'}
           </div>
         </div>
       </div>
@@ -352,69 +349,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
       )}
 
 
-      {/* Financials Quarterly Table from Page 4 */}
-      <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 font-mono">
-        <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#222226]">
-          <div>
-            <div className="text-[10px] uppercase text-[#71717a]">FINANCIALS / QUARTERLY · FISCAL YEAR ENDS LATE JANUARY</div>
-            <h3 className="text-sm font-bold text-[#f4f4f5]">Results</h3>
-          </div>
-          <span className="text-[10px] text-[#71717a]">SOURCE: 8-K · 17 NOV 2026</span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#222226] text-[10px] uppercase text-[#71717a]">
-                <th className="py-2 font-normal">GAAP</th>
-                <th className="py-2 text-right font-normal">Q3 FY27</th>
-                <th className="py-2 text-right font-normal">Q2 FY27</th>
-                <th className="py-2 text-right font-normal">Q3 FY26</th>
-                <th className="py-2 text-right font-normal">Y/Y</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#222226]/70">
-              <tr>
-                <td className="py-2 font-medium text-[#f4f4f5]">Revenue</td>
-                <td className="py-2 text-right text-[#f4f4f5]">$115.8B</td>
-                <td className="py-2 text-right text-[#a1a1aa]">$96.2B</td>
-                <td className="py-2 text-right text-[#a1a1aa]">$57.0B</td>
-                <td className="py-2 text-right font-bold text-emerald-400">+103%</td>
-              </tr>
-              <tr>
-                <td className="py-2 font-medium text-[#f4f4f5]">Gross margin</td>
-                <td className="py-2 text-right text-[#f4f4f5]">74.8%</td>
-                <td className="py-2 text-right text-[#a1a1aa]">75.0%</td>
-                <td className="py-2 text-right text-[#a1a1aa]">73.4%</td>
-                <td className="py-2 text-right font-bold text-emerald-400">+1.4 pts</td>
-              </tr>
-              <tr>
-                <td className="py-2 font-medium text-[#f4f4f5]">Operating income</td>
-                <td className="py-2 text-right text-[#f4f4f5]">$77.5B</td>
-                <td className="py-2 text-right text-[#a1a1aa]">$63.7B</td>
-                <td className="py-2 text-right text-[#a1a1aa]">$36.0B</td>
-                <td className="py-2 text-right font-bold text-emerald-400">+115%</td>
-              </tr>
-              <tr>
-                <td className="py-2 font-medium text-[#f4f4f5]">Net income</td>
-                <td className="py-2 text-right text-[#f4f4f5]">$65.3B</td>
-                <td className="py-2 text-right text-[#a1a1aa]">$59.7B</td>
-                <td className="py-2 text-right text-[#a1a1aa]">$31.9B</td>
-                <td className="py-2 text-right font-bold text-emerald-400">+105%</td>
-              </tr>
-              <tr>
-                <td className="py-2 font-medium text-[#f4f4f5]">Diluted EPS</td>
-                <td className="py-2 text-right text-[#f4f4f5]">$2.70</td>
-                <td className="py-2 text-right text-[#a1a1aa]">$2.46</td>
-                <td className="py-2 text-right text-[#a1a1aa]">$1.30</td>
-                <td className="py-2 text-right font-bold text-emerald-400">+108%</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* 3-Column Bottom: Key Stats, SEC EDGAR, and Tagged News from Page 4 */}
+      {/* Company data has no source yet (P1): shown as not connected, never typed in. */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 font-mono">
         {/* Column 1: Key Stats */}
         <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-2 text-xs">
@@ -430,69 +365,22 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
             <span className="text-[#a1a1aa]">52-week low</span>
             <span className="text-[#f4f4f5] font-medium">{formatCurrency(quote.fifty_two_week_low || 124.50, stockCurrency)}</span>
           </div>
-          <div className="flex justify-between py-1 border-b border-[#222226]/70">
-            <span className="text-[#a1a1aa]">Q4 FY27 revenue guide</span>
-            <span className="text-[#f4f4f5] font-medium">$130.0B ± 3%</span>
-          </div>
-          <div className="flex justify-between py-1 border-b border-[#222226]/70">
-            <span className="text-[#a1a1aa]">Quarterly dividend</span>
-            <span className="text-[#f4f4f5] font-medium">$0.25</span>
-          </div>
           <div className="flex justify-between py-1">
             <span className="text-[#a1a1aa]">Beta (5Y monthly)</span>
             <span className="text-[#71717a]">—</span>
           </div>
         </div>
 
-        {/* Column 2: SEC EDGAR Filings */}
-        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-2 text-xs">
+        <div className="lg:col-span-2 bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-2 text-xs">
           <div className="pb-1.5 border-b border-[#222226]">
-            <div className="text-[10px] uppercase text-[#71717a]">SEC EDGAR</div>
-            <h3 className="font-bold text-[#f4f4f5]">Filings</h3>
+            <div className="text-[10px] uppercase text-[#71717a]">{isId ? 'DATA PERUSAHAAN' : 'COMPANY DATA'}</div>
+            <h3 className="font-bold text-[#f4f4f5]">{isId ? 'Belum terhubung' : 'Not connected yet'}</h3>
           </div>
-          <div className="space-y-2 pt-1">
-            <div className="flex items-start justify-between p-2 rounded bg-[#141418] border border-[#222226]">
-              <div>
-                <span className="font-bold text-[#f4f4f5]">8-K</span>
-                <span className="text-[10px] text-[#71717a] ml-2">17 NOV</span>
-                <div className="text-[11px] text-[#f4f4f5] mt-0.5">Q3 FY27 results</div>
-              </div>
-            </div>
-            <div className="flex items-start justify-between p-2 rounded bg-[#141418] border border-[#222226]">
-              <div>
-                <span className="font-bold text-[#a1a1aa]">10-Q</span>
-                <div className="text-[11px] text-[#71717a] mt-0.5">Quarterly report (connect EDGAR)</div>
-              </div>
-            </div>
-            <div className="flex items-start justify-between p-2 rounded bg-[#141418] border border-[#222226]">
-              <div>
-                <span className="font-bold text-[#a1a1aa]">4</span>
-                <div className="text-[11px] text-[#71717a] mt-0.5">Insider trades (connect EDGAR)</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Column 3: Tagged News */}
-        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-2 text-xs">
-          <div className="pb-1.5 border-b border-[#222226]">
-            <div className="text-[10px] uppercase text-[#71717a]">NEWS / TAGGED {quote.ticker}</div>
-            <h3 className="font-bold text-[#f4f4f5]">News</h3>
-          </div>
-          <div className="space-y-2.5 pt-1">
-            <div className="border-b border-[#222226]/70 pb-2">
-              <div className="text-[10px] text-[#71717a]">23 NOV · CNBC</div>
-              <div className="text-xs font-semibold text-[#f4f4f5] hover:text-white transition-colors cursor-pointer mt-0.5">
-                Nvidia reinstates Jensen Huang as CEO; shares jump about a third
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-[#71717a]">17 NOV · NVIDIA</div>
-              <div className="text-xs font-semibold text-[#f4f4f5] hover:text-white transition-colors cursor-pointer mt-0.5">
-                Q3 FY27 revenue $115.8B, up 103%; Q4 guide $130B
-              </div>
-            </div>
-          </div>
+          <p className="text-[#a1a1aa] leading-relaxed">
+            {isId
+              ? 'Laporan keuangan, panduan, dividen, filing, berita per saham, dan jadwal laba berikutnya untuk saham ini belum punya sumber data. Bagian ini tampil lagi setelah sumbernya terhubung.'
+              : "Results, guidance, dividend, filings, per-stock news and the next earnings date don't have a data source for this stock yet. They come back once a source is connected."}
+          </p>
         </div>
       </div>
     </div>

@@ -57,3 +57,19 @@ describe('StockDetailClient Technical Desk access', () => {
     expect(screen.queryByText(/Lot Calculator/i)).toBeNull()
   })
 })
+
+describe('StockDetailClient shows no typed-in company data (Stage 0)', () => {
+  beforeEach(() => {
+    useUIStore.setState({ user: null, displayCurrency: 'NATIVE', language: 'en' })
+  })
+
+  it('P1: no NVIDIA results, guidance, dividend, filings, news or next earnings on another stock', () => {
+    const { container } = render(<StockDetailClient ticker="BBCA.JK" />)
+    const text = container.textContent ?? ''
+    for (const typedIn of ['NVIDIA', 'Nvidia', 'FY27', '8-K', '10-Q', '$115.8B', '$130.0B', '$0.25', 'Late Feb', 'Jensen', '453M']) {
+      expect(text).not.toContain(typedIn)
+    }
+    expect(screen.getAllByText(/Not connected yet/i).length).toBeGreaterThan(0)
+  })
+
+})
