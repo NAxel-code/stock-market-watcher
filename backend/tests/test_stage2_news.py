@@ -20,3 +20,12 @@ def test_publisher_name_is_stripped_from_titles() -> None:
         items = intelligence._parse_rss_feed("https://feed", "CNA", "MARKETS", "SGX")
     assert [i["title"] for i in items] == ["DBS posts record profit", "STI ends higher", "Banks - a sector view"]
     assert [i["source"] for i in items] == ["The Business Times", "CNA", "Reuters"]
+
+
+def test_undated_headline_gets_no_made_up_time() -> None:
+    rss = '<rss><channel><item><title>Undated</title><link>https://x/9</link></item></channel></rss>'
+    client = MagicMock()
+    client.__enter__.return_value.get.return_value = MagicMock(status_code=200, text=rss)
+    with patch("app.services.intelligence.httpx.Client", return_value=client):
+        item = intelligence._parse_rss_feed("https://feed", "CNA", "MARKETS", "SGX")[0]
+    assert item["published_at"] is None and item["published_display"] == ""

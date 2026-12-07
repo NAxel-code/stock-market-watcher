@@ -346,8 +346,8 @@ def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str
                 if not title or not link:
                     continue
 
-                pub_iso = datetime.now(UTC).isoformat()
-                pub_display = "LIVE"
+                pub_iso: str | None = None  # an undated headline gets no made-up time
+                pub_display = ""
                 if pub_raw:
                     try:
                         dt = parsedate_to_datetime(pub_raw)
@@ -417,7 +417,7 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
     # Deduplicate by title and sort newest first
     seen_titles: set[str] = set()
     unique_items: list[dict[str, Any]] = []
-    for item in sorted(all_items, key=lambda x: x["published_at"], reverse=True):
+    for item in sorted(all_items, key=lambda x: (x["published_at"] is not None, x["published_at"] or ""), reverse=True):
         key = item["title"].lower()
         if key in seen_titles:
             continue

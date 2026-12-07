@@ -461,7 +461,7 @@ export interface NewsFeedResponse {
     title: string
     link: string
     source: string
-    published_at: string
+    published_at: string | null
     published_display: string
     tags: string[]
     market?: 'US' | 'SGX' | 'IDX'
