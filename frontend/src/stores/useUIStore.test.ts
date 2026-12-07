@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useUIStore } from './useUIStore'
+import * as api from '@/lib/api'
 
 describe('useUIStore zustand store', () => {
   beforeEach(() => {
@@ -44,12 +45,32 @@ describe('useUIStore zustand store', () => {
     expect(useUIStore.getState().sidebarOpen).toBe(true)
   })
 
-  it('resets watchlist to default stocks with resetToDefaultWatchlist', () => {
-    useUIStore.getState().resetToDefaultWatchlist()
-    const state = useUIStore.getState()
-    expect(state.watchlist).toHaveLength(32)
-    expect(state.watchlist).toContain('NVDA')
-    expect(state.watchlist).toContain('BMRI.JK')
+  it('S4: resets the watchlist to the list the API serves', async () => {
+    const served = ['NVDA', 'D05.SI', 'BMRI.JK']
+    const spy = vi.spyOn(api, 'fetchDefaultWatchlist').mockResolvedValue(served)
+    vi.spyOn(api, 'syncCloudWatchlist').mockResolvedValue({ owner_id: 'x', tickers: served, items: [] })
+    await useUIStore.getState().resetToDefaultWatchlist()
+    expect(spy).toHaveBeenCalledOnce()
+    expect(useUIStore.getState().watchlist).toEqual(served)
+    expect(useUIStore.getState().watchlistSeeded).toBe(true)
+    vi.restoreAllMocks()
+  })
+
+  it('S4: seeds a new browser from the API once; an emptied watchlist is not refilled', async () => {
+    const served = ['AAPL', 'D05.SI']
+    vi.spyOn(api, 'fetchCloudWatchlist').mockResolvedValue({ owner_id: 'x', tickers: [], items: [] })
+    vi.spyOn(api, 'syncCloudWatchlist').mockResolvedValue({ owner_id: 'x', tickers: [], items: [] })
+    const fetchDefault = vi.spyOn(api, 'fetchDefaultWatchlist').mockResolvedValue(served)
+
+    useUIStore.setState({ watchlist: [], watchlistSeeded: false })
+    await useUIStore.getState().syncWatchlistWithCloud()
+    expect(useUIStore.getState().watchlist).toEqual(served)
+
+    useUIStore.setState({ watchlist: [] })
+    await useUIStore.getState().syncWatchlistWithCloud()
+    expect(useUIStore.getState().watchlist).toEqual([])
+    expect(fetchDefault).toHaveBeenCalledOnce()
+    vi.restoreAllMocks()
   })
 
   it('manages tutorial modal and spotlight tour states seamlessly', () => {

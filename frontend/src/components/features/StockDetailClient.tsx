@@ -25,7 +25,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   const activeTab = isAdmin ? selectedTab ?? 'desk' : 'chart'
   const { data: quote, isLoading, error } = useStockData(ticker)
   const { data: history1y } = useStockHistory(ticker, '1y')
-  const { isInWatchlist, addToWatchlist, removeFromWatchlist, displayCurrency, fxRates, language } = useUIStore()
+  const { watchlist, isInWatchlist, addToWatchlist, removeFromWatchlist, displayCurrency, fxRates, language } = useUIStore()
   const isId = language === 'id'
   const inWatchlist = isInWatchlist(ticker)
   // S3: listing market from the registry; currency from the quote itself
@@ -95,8 +95,9 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
       {/* Recent Tickers Breadcrumbs & Subtitle (Page 4) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#222226] pb-2">
         <div className="flex items-center gap-2 text-xs">
-          <span className="font-bold text-[#71717a]">RECENT:</span>
-          {['NVDA', 'MSFT', 'D05.SI', 'BBCA.JK'].map((rec) => (
+          {/* S4: the user's own watchlist, not a typed-in "recent" list */}
+          <span className="font-bold text-[#71717a]">{isId ? 'DAFTAR PANTAU:' : 'WATCHLIST:'}</span>
+          {watchlist.slice(0, 4).map((rec) => (
             <a
               key={rec}
               href={`/stocks/${rec}`}

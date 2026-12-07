@@ -43,6 +43,13 @@ export function listingOf(ticker: string, registry: Registry = useInstrumentStor
   return null
 }
 
+/** Registry stocks of one listing market, optionally limited to some sectors, in registry order. */
+export function registryStocks(registry: Registry, market: ListingMarket, sectors?: readonly string[]): Instrument[] {
+  return Object.values(registry).filter(
+    (i) => i.market === market && i.type === 'stock' && (!sectors || sectors.includes(i.sector))
+  )
+}
+
 /** Subscribes the component to the registry, so its listings update when the registry arrives. */
 export function useListingOf(): (ticker: string) => Listing | null {
   const registry = useInstrumentStore((s) => s.byTicker)

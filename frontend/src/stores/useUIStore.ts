@@ -8,6 +8,7 @@ import {
   fetchAlerts,
   fetchCloudWatchlist,
   fetchCurrentUser,
+  fetchDefaultWatchlist,
   fetchTriggeredAlerts,
   removeCloudWatchlistTicker,
   syncCloudWatchlist,
@@ -19,15 +20,6 @@ import { DEFAULT_LAYER, type Layer } from '@/lib/markets'
 
 export type TimezoneMode = 'LOCAL' | 'WIB' | 'SGT' | 'EST' | 'UTC'
 export type StreamConnectionStatus = 'connecting' | 'live' | 'polling'
-
-export const DEFAULT_WATCHLIST = [
-  // US Market Top Traded (16 stocks)
-  'AAPL', 'NVDA', 'MSFT', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AMD',
-  'NFLX', 'JPM', 'V', 'WMT', 'DIS', 'XOM', 'JNJ', 'LLY',
-  // IDX (BEI) Top Traded & LQ45 (16 stocks)
-  'BBCA.JK', 'BBRI.JK', 'BMRI.JK', 'BBNI.JK', 'TLKM.JK', 'ASII.JK', 'GOTO.JK', 'ADRO.JK',
-  'ANTM.JK', 'BUMI.JK', 'PGAS.JK', 'PTBA.JK', 'ICBP.JK', 'INDF.JK', 'AMRT.JK', 'UNVR.JK',
-]
 
 export interface UserProfile {
   id: string
@@ -44,7 +36,9 @@ interface UIStore {
   watchlist: string[]
   addToWatchlist: (ticker: string) => Promise<void> | void
   removeFromWatchlist: (ticker: string) => Promise<void> | void
-  resetToDefaultWatchlist: () => void
+  /** True once this browser has been given the API's default list, so an emptied watchlist stays empty. */
+  watchlistSeeded: boolean
+  resetToDefaultWatchlist: () => Promise<void>
   isInWatchlist: (ticker: string) => boolean
   syncWatchlistWithCloud: () => Promise<void>
   syncAlertsWithCloud: () => Promise<void>
@@ -129,12 +123,15 @@ export const useUIStore = create<UIStore>()(
           }
         }
       },
-      watchlist: DEFAULT_WATCHLIST,
-      resetToDefaultWatchlist: () => {
-        set({ watchlist: DEFAULT_WATCHLIST })
+      // S4: the default list is served by the API (/watchlist/default), never typed in here
+      watchlist: [],
+      watchlistSeeded: false,
+      resetToDefaultWatchlist: async () => {
+        const tickers = await fetchDefaultWatchlist()
+        set({ watchlist: tickers, watchlistSeeded: true })
         if (typeof window !== 'undefined') {
           ensureClientWorkspaceId()
-          void syncCloudWatchlist(DEFAULT_WATCHLIST).catch(() => {})
+          void syncCloudWatchlist(tickers).catch(() => {})
         }
       },
       addToWatchlist: (ticker) => {
@@ -188,6 +185,8 @@ export const useUIStore = create<UIStore>()(
             if (merged.length > cloudState.tickers.length) {
               await syncCloudWatchlist(merged).catch(() => {})
             }
+          } else if (get().watchlist.length === 0 && !get().watchlistSeeded) {
+            await get().resetToDefaultWatchlist()
           } else {
             await syncCloudWatchlist(get().watchlist).catch(() => {})
           }
@@ -270,6 +269,7 @@ export const useUIStore = create<UIStore>()(
       partialize: (state) => ({
         user: state.user,
         watchlist: state.watchlist,
+        watchlistSeeded: state.watchlistSeeded,
         alerts: state.alerts,
         triggeredAlerts: state.triggeredAlerts,
         sidebarOpen: state.sidebarOpen,
