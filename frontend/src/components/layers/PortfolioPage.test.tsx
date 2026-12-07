@@ -128,4 +128,10 @@ describe('PortfolioPage', () => {
     }
     expect(screen.getByText(/Benchmark and sleeves: not connected yet/i)).toBeInTheDocument()
   })
+
+  it('P5: labels an untouched copy of the sample "Sample", not "Cloud Synced"', async () => {
+    render(<PortfolioPage layer="global" />)
+    await waitFor(() => expect(screen.getByText(/^Sample$/i)).toBeInTheDocument())
+    expect(screen.queryByText(/Cloud Synced/i)).toBeNull()
+  })
 })

@@ -32,6 +32,7 @@ import type {
 } from '@/types/stock'
 import { MARKET_META, layerToMarket, tickerInLayer, type Layer } from '@/lib/markets'
 import { layerEyebrow } from '@/components/layers/shared'
+import { isSampleHoldings } from '@/lib/portfolio-sample'
 
 type AllocationTab = 'SECTOR' | 'COUNTRY' | 'CURRENCY'
 
@@ -56,6 +57,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   const [layerAnalysis, setAnalysis] = useState<PortfolioAnalysisResponse | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isCloudSynced, setIsCloudSynced] = useState(false)
+  const [sampleHoldings, setSampleHoldings] = useState<PortfolioHoldingItem[] | null>(null)
   const [allocationTab, setAllocationTab] = useState<AllocationTab>('SECTOR')
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
 
@@ -82,6 +84,20 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   }, [layer])
   const visibleCount = useMemo(() => holdings.filter((h) => tickerInLayer(h.ticker, layer)).length, [holdings, layer])
   const analysis = visibleCount > 0 ? layerAnalysis : null
+
+  // P5: the public sample, to tell an untouched copy of it from the visitor's own holdings
+  useEffect(() => {
+    let active = true
+    fetchDefaultPortfolio()
+      .then((sample) => {
+        if (active) setSampleHoldings(sample)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+  const isSample = sampleHoldings !== null && isSampleHoldings(holdings, sampleHoldings)
 
   // 1. Initial Load & Cloud Sync
   useEffect(() => {
@@ -226,11 +242,20 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-[#a1a1aa] border border-[#222226] font-semibold uppercase">
                   {language === 'id' ? 'Pemantau Portofolio Multi-Mata Uang' : 'Multi-Currency Stock Watcher'}
                 </span>
-                {isCloudSynced && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-emerald-400 border border-[#222226] font-semibold uppercase">
-                    <Cloud className="h-3 w-3" />
-                    {language === 'id' ? 'Tersinkron Cloud' : 'Cloud Synced'}
+                {isSample ? (
+                  <span
+                    title={language === 'id' ? 'Portofolio contoh. Ubah atau tambahkan posisi untuk menjadikannya milik Anda.' : 'Sample portfolio. Edit or add a position to make it your own.'}
+                    className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-[#a1a1aa] border border-[#222226] font-semibold uppercase"
+                  >
+                    {language === 'id' ? 'Contoh' : 'Sample'}
                   </span>
+                ) : (
+                  isCloudSynced && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded bg-[#141418] text-emerald-400 border border-[#222226] font-semibold uppercase">
+                      <Cloud className="h-3 w-3" />
+                      {language === 'id' ? 'Tersinkron Cloud' : 'Cloud Synced'}
+                    </span>
+                  )
                 )}
               </div>
               <div className="flex items-center gap-3 mt-2 text-xs font-mono">
