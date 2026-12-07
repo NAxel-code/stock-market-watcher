@@ -13,7 +13,7 @@ import {
   CommandList,
 } from '@/components/ui/command'
 import { searchTickers } from '@/lib/api'
-import { isIdxTicker } from '@/lib/formatters'
+import { useListingOf } from '@/lib/instruments'
 import { convertCurrency, formatConvertedPrice } from '@/lib/currency'
 import { useUIStore } from '@/stores/useUIStore'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,7 @@ import type { StockSearchResult } from '@/types/stock'
 
 export function SearchCommand() {
   const [open, setOpen] = useState(false)
+  const listingOf = useListingOf()
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<StockSearchResult[]>([])
   const [loading, setLoading] = useState(false)
@@ -210,10 +211,10 @@ export function SearchCommand() {
           {displayedResults.length > 0 && (
             <CommandGroup heading="Stocks">
               {displayedResults.map((result) => {
-                const isIdx = isIdxTicker(result.ticker)
-                const isSgx = result.ticker.toUpperCase().endsWith('.SI')
-                const curr = result.currency || (isIdx ? 'IDR' : (isSgx ? 'SGD' : 'USD'))
-                const exch = result.exchange || (isIdx ? 'IDX' : (isSgx ? 'SGX' : 'US'))
+                // S3: the API's own exchange and currency, else the registry listing; blank, never guessed
+                const listing = listingOf(result.ticker)
+                const curr = result.currency || listing?.currency || ''
+                const exch = result.exchange || listing?.market || ''
                 const isOtc = result.is_primary === false || exch.toUpperCase().includes('OTC') || exch.toUpperCase().includes('PNK')
 
                 return (
@@ -240,9 +241,9 @@ export function SearchCommand() {
                       <span
                         className={cn(
                           'text-[10px] font-semibold font-mono px-1.5 py-0.5 rounded border uppercase',
-                          isIdx
+                          listing?.market === 'IDX'
                             ? 'bg-emerald-950/70 text-emerald-400 border-emerald-800/80'
-                            : isSgx
+                            : listing?.market === 'SGX'
                             ? 'bg-amber-950/70 text-amber-400 border-amber-800/80'
                             : 'bg-blue-950/70 text-blue-400 border-blue-800/80'
                         )}

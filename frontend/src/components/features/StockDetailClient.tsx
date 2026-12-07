@@ -10,7 +10,8 @@ import { PriceAlertDialog } from '@/components/features/PriceAlertDialog'
 import { MultiHorizonReturns } from '@/components/features/MultiHorizonReturns'
 import { AnalysisDeskTab } from '@/components/features/AnalysisDeskTab'
 import { Button } from '@/components/ui/button'
-import { formatCurrency, formatPercent, formatMarketCap, formatVolume, isIdxTicker, getStockCurrency } from '@/lib/formatters'
+import { formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
+import { useListingOf } from '@/lib/instruments'
 import { convertCurrency, formatConvertedPrice } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { TrendingUp, TrendingDown, Plus, Minus, ShieldAlert, Compass, BarChart2 } from 'lucide-react'
@@ -27,8 +28,10 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   const { isInWatchlist, addToWatchlist, removeFromWatchlist, displayCurrency, fxRates, language } = useUIStore()
   const isId = language === 'id'
   const inWatchlist = isInWatchlist(ticker)
-  const isIdx = isIdxTicker(ticker) || Boolean(quote?.is_idx)
-  const stockCurrency = quote ? getStockCurrency(quote) : (isIdx ? 'IDR' : ticker.endsWith('.SI') ? 'SGD' : 'USD')
+  // S3: listing market from the registry; currency from the quote itself
+  const listing = useListingOf()(ticker)
+  const isIdx = listing?.market === 'IDX'
+  const stockCurrency = quote ? quote.currency.toUpperCase() : listing?.currency ?? ''
 
   const isConverted = displayCurrency !== 'NATIVE' && displayCurrency !== stockCurrency
   const convertedAmount = isConverted && quote
@@ -109,7 +112,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           ))}
         </div>
         <div className="text-[10px] uppercase tracking-wider text-[#71717a]">
-          {(isIdx ? 'JKT' : (quote.ticker.endsWith('.SI') ? 'SGX' : 'NASDAQ'))} / {stockCurrency} / {quote.sector || 'TECHNOLOGY · SEMICONDUCTORS'}
+          {listing?.market ?? '—'} / {stockCurrency}{quote.sector ? ` / ${quote.sector}` : ''}
         </div>
       </div>
 
@@ -229,7 +232,9 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
                 ? 'Indonesian Rupiah (IDR / Rp)'
                 : stockCurrency === 'SGD'
                 ? 'Singapore Dollar (SGD / S$)'
-                : 'US Dollar (USD / $)'}
+                : stockCurrency === 'USD'
+                ? 'US Dollar (USD / $)'
+                : stockCurrency}
             </span>
           </div>
           <div className={cn('flex items-center gap-1.5 mt-1 text-base font-mono font-bold tabular-nums', isPositive ? 'text-emerald-400' : 'text-red-400')}>

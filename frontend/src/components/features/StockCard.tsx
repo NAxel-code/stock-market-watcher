@@ -3,7 +3,8 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { TrendingUp, TrendingDown, X } from 'lucide-react'
-import { formatCurrency, formatPercent, getStockCurrency } from '@/lib/formatters'
+import { formatCurrency, formatPercent } from '@/lib/formatters'
+import { useListingOf } from '@/lib/instruments'
 import { convertCurrency, formatConvertedPrice } from '@/lib/currency'
 import { useUIStore } from '@/stores/useUIStore'
 import { cn } from '@/lib/utils'
@@ -23,6 +24,7 @@ export function StockCard({ quote, isLoading, error, onRemove, showRemove }: Sto
   const [flashClass, setFlashClass] = useState('')
   const prevPriceRef = useRef<number | undefined>(undefined)
   const { displayCurrency, fxRates } = useUIStore()
+  const listingOf = useListingOf()
 
   const currentPrice = quote?.current_price
 
@@ -58,7 +60,7 @@ export function StockCard({ quote, isLoading, error, onRemove, showRemove }: Sto
   }
 
   const isPositive = quote.change_percent >= 0
-  const stockCurrency = getStockCurrency(quote)
+  const stockCurrency = quote.currency.toUpperCase()
 
   const isConverted = displayCurrency !== 'NATIVE' && displayCurrency !== stockCurrency
   const convertedAmount = isConverted
@@ -68,7 +70,8 @@ export function StockCard({ quote, isLoading, error, onRemove, showRemove }: Sto
     ? formatConvertedPrice(convertedAmount, displayCurrency)
     : null
 
-  const exchangeLabel = stockCurrency === 'IDR' ? 'IDX' : stockCurrency === 'SGD' ? 'SGX' : 'US'
+  // S3: the listing market from the registry, not inferred from the currency (VWRA.L is LSE, quoted in USD)
+  const exchangeLabel = listingOf(quote.ticker)?.market ?? '—'
 
   return (
     <div

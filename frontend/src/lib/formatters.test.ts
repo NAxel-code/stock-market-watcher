@@ -7,7 +7,6 @@ import {
   formatVolume,
   formatMarketCap,
   isMarketOpen,
-  isIdxTicker,
   calculateLotValue,
   calculateEstimatedFee,
   getIdxTickSize,
@@ -40,7 +39,13 @@ describe('formatters utility', () => {
     expect(getStockCurrency({ ticker: 'D05.SI', currency: 'SGD' })).toBe('SGD')
     expect(getStockCurrency('AAPL')).toBe('USD')
     expect(getStockCurrency({ ticker: 'TSLA' })).toBe('USD')
-    expect(getStockCurrency(null)).toBe('USD')
+    expect(getStockCurrency(null)).toBeNull()
+  })
+
+  it('S3: never guesses a currency from an unknown suffix (CSPX.L is USD, not GBP)', () => {
+    expect(getStockCurrency('CSPX.L')).toBeNull()
+    expect(getStockCurrency({ ticker: 'CSPX.L', currency: 'USD' })).toBe('USD')
+    expect(formatCurrency(12.5, null)).toBe('12.50')
   })
 
   it('formats SGD currency correctly for Singapore market', () => {
@@ -72,12 +77,6 @@ describe('formatters utility', () => {
   it('calculates market status boolean without throwing', () => {
     const isOpen = isMarketOpen()
     expect(typeof isOpen).toBe('boolean')
-  })
-
-  it('identifies IDX tickers properly', () => {
-    expect(isIdxTicker('BBCA.JK')).toBe(true)
-    expect(isIdxTicker('goto.jk')).toBe(true)
-    expect(isIdxTicker('AAPL')).toBe(false)
   })
 
   it('calculates Indonesian lot values (1 lot = 100 shares)', () => {

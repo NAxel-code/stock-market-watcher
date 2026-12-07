@@ -1,3 +1,5 @@
+import { listingOf, type Registry } from '@/lib/instruments'
+
 /** Market layers (Global · US · SGX · IDX): one source of truth for routing, filtering and sessions. */
 
 export const LAYERS = ['global', 'us', 'sgx', 'idx'] as const
@@ -77,21 +79,10 @@ export function isLayerPage(value: string | null | undefined): value is LayerPag
   return typeof value === 'string' && (LAYER_PAGES as readonly string[]).includes(value)
 }
 
-const IDX_INDICES = new Set(['^JKSE', '^JKLQ45', '^JKII'])
-const SGX_INDICES = new Set(['^STI'])
-
-/** Market of a ticker: `.JK` IDX, `.SI` SGX, no suffix US; other listings (e.g. `.L`), FX and futures → null. */
-export function getTickerMarket(ticker: string): Market | null {
-  const t = ticker.trim().toUpperCase()
-  if (t.startsWith('^')) {
-    if (IDX_INDICES.has(t)) return 'IDX'
-    if (SGX_INDICES.has(t)) return 'SGX'
-    return 'US'
-  }
-  if (t.endsWith('.JK')) return 'IDX'
-  if (t.endsWith('.SI')) return 'SGX'
-  if (t.includes('.') || t.includes('=')) return null
-  return 'US'
+/** Layer market of a ticker, from its registry listing (S3); listings outside US/SGX/IDX (e.g. LSE) → null. */
+export function getTickerMarket(ticker: string, registry?: Registry): Market | null {
+  const market = listingOf(ticker, registry)?.market
+  return market && (MARKETS as readonly string[]).includes(market) ? (market as Market) : null
 }
 
 export function layerToMarket(layer: Layer): Market | null {

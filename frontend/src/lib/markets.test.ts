@@ -21,6 +21,20 @@ describe('markets', () => {
     expect(isLayerPage('foo')).toBe(false)
   })
 
+  const registry = Object.fromEntries(
+    (
+      [
+        ['^JKSE', 'IDX', 'IDR', 'index'],
+        ['^STI', 'SGX', 'SGD', 'index'],
+        ['^GSPC', 'US', 'USD', 'index'],
+        ['VWRA.L', 'LSE', 'USD', 'etf'],
+      ] as const
+    ).map(([ticker, market, currency, type]) => [
+      ticker,
+      { ticker, name: ticker, market, currency, type, lot_size: 1, tick_rule: null, sector: '', isin: null, cik: null },
+    ])
+  )
+
   it.each([
     ['BBCA.JK', 'IDX'],
     ['bbri.jk', 'IDX'],
@@ -30,11 +44,13 @@ describe('markets', () => {
     ['^JKSE', 'IDX'],
     ['^STI', 'SGX'],
     ['^GSPC', 'US'],
+    ['^JKLQ45', null],
+    ['VWRA.L', null],
     ['CSPX.L', null],
     ['USDIDR=X', null],
     ['GC=F', null],
-  ])('getTickerMarket(%s) = %s', (ticker, market) => {
-    expect(getTickerMarket(ticker)).toBe(market)
+  ])('getTickerMarket(%s) = %s (registry first, then the exchange code)', (ticker, market) => {
+    expect(getTickerMarket(ticker, registry)).toBe(market)
   })
 
   it('maps layers and markets both ways', () => {

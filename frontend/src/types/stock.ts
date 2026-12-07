@@ -97,6 +97,25 @@ export interface MarketProfile {
   next_7_days: TradingDay[]
 }
 
+/** S3: one row of the API's instrument registry (D5): where a ticker is listed and in which currency. */
+export interface Instrument {
+  ticker: string
+  name: string
+  market: 'US' | 'SGX' | 'IDX' | 'LSE'
+  currency: string
+  type: 'stock' | 'etf' | 'index'
+  lot_size: number | null
+  tick_rule: string | null
+  sector: string
+  isin: string | null
+  cik: string | null
+}
+
+export interface InstrumentsResponse {
+  total: number
+  instruments: Instrument[]
+}
+
 export interface MarketProfilesResponse {
   markets: MarketProfile[]
 }

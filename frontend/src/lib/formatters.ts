@@ -1,4 +1,11 @@
-export function formatCurrency(value: number, currency = 'USD'): string {
+import { listingOf } from '@/lib/instruments'
+import { getTickerMarket } from '@/lib/markets'
+
+/** With no known currency (`null`) the amount is shown without a symbol rather than with a guessed one. */
+export function formatCurrency(value: number, currency: string | null = 'USD'): string {
+  if (currency === null) {
+    return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
+  }
   const curr = currency.toUpperCase()
   // Indonesian Rupiah: formatted without decimals in ID locale
   if (curr === 'IDR') {
@@ -63,36 +70,14 @@ export function formatIndexPoints(value: number): string {
 }
 
 /**
- * Robust currency resolver for stock items.
- * Uses the API's currency field directly; falls back to market suffix only if missing.
+ * Currency of a stock item: the API's own `currency` field, else the ticker's registry listing (S3);
+ * null when neither knows, never a guess from the suffix.
  */
-export function getStockCurrency(
-  item?: { ticker?: string; currency?: string; is_idx?: boolean } | string | null
-): string {
-  if (!item) return 'USD'
-  if (typeof item === 'object') {
-    if (item.currency) {
-      return item.currency.toUpperCase()
-    }
-    if (item.is_idx) {
-      return 'IDR'
-    }
-  }
+export function getStockCurrency(item?: { ticker?: string; currency?: string } | string | null): string | null {
+  if (!item) return null
+  if (typeof item === 'object' && item.currency) return item.currency.toUpperCase()
   const ticker = typeof item === 'string' ? item : item.ticker || ''
-  const tUpper = ticker.toUpperCase()
-  if (isIdxTicker(tUpper)) {
-    return 'IDR'
-  }
-  if (tUpper.endsWith('.SI')) {
-    return 'SGD'
-  }
-  if (tUpper.endsWith('.T')) {
-    return 'JPY'
-  }
-  if (tUpper.endsWith('.L')) {
-    return 'GBP'
-  }
-  return 'USD'
+  return listingOf(ticker)?.currency ?? null
 }
 
 export function formatPercent(value: number): string {
@@ -137,11 +122,6 @@ export function isMarketOpen(): boolean {
   if (utcDay === 0 || utcDay === 6) return false
   const minutesSinceMidnight = utcHour * 60 + utcMinute
   return minutesSinceMidnight >= 870 && minutesSinceMidnight <= 1260 // 14:30 to 21:00
-}
-
-/** Check if symbol represents an IDX ticker (*.JK) */
-export function isIdxTicker(ticker: string): boolean {
-  return ticker.toUpperCase().endsWith('.JK')
 }
 
 /** Calculate total stock value for Indonesian lot size (1 lot = 100 shares) */
@@ -200,25 +180,20 @@ export function stepIdxPrice(currentPrice: number, steps: number): number {
   return price
 }
 
-/** Check if symbol represents an SGX ticker (*.SI) */
-export function isSgxTicker(ticker: string): boolean {
-  return ticker.toUpperCase().endsWith('.SI')
-}
-
 /** Market-specific broker fee rate (IDX: 0.15%/0.25%, SGX: 0.08%, US: 0%) */
 export function getBrokerFeeRate(
   ticker: string,
   currency: 'IDR' | 'USD' | 'SGD' | string,
   side: 'BUY' | 'SELL' | 'buy' | 'sell'
 ): number {
-  const upper = ticker.toUpperCase()
+  const market = getTickerMarket(ticker)
   const curr = currency.toUpperCase()
   const isBuy = side.toUpperCase() === 'BUY'
 
-  if (isIdxTicker(upper) || curr === 'IDR') {
+  if (market === 'IDX' || curr === 'IDR') {
     return isBuy ? 0.0015 : 0.0025
   }
-  if (isSgxTicker(upper) || curr === 'SGD') {
+  if (market === 'SGX' || curr === 'SGD') {
     return 0.0008
   }
   return 0.0
