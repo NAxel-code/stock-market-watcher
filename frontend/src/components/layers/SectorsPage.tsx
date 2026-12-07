@@ -11,13 +11,13 @@ export function SectorsPage({ layer }: { layer: Layer }) {
   const { data, isLoading, isError, refetch } = useSectors(layer)
   const isGlobal = layer === 'global'
   const sectors = data?.sectors ?? []
-  const maxAbs = Math.max(0.5, ...sectors.map((s) => Math.abs(s.avg_change_percent)))
+  const maxAbs = Math.max(0.5, ...sectors.map((s) => Math.abs(s.avg_change_percent ?? 0)))
 
   return (
     <div className="space-y-5 pb-16">
       <LayerHeader layer={layer} title={isId ? 'Sektor' : 'Sectors'} />
       <Panel
-        eyebrow={isId ? 'Rata-rata perubahan harian per sektor' : 'Average daily change per sector'}
+        eyebrow={isId ? 'Perubahan harian per sektor, bobot kapitalisasi pasar' : 'Daily change per sector, weighted by market cap'}
         title={isId ? 'Kinerja sektor hari ini' : 'Sector performance today'}
       >
         {isError ? (
@@ -39,7 +39,8 @@ export function SectorsPage({ layer }: { layer: Layer }) {
               </thead>
               <tbody>
                 {sectors.map((s) => {
-                  const width = (Math.abs(s.avg_change_percent) / maxAbs) * 50
+                  const change = s.avg_change_percent ?? 0
+                  const width = (Math.abs(change) / maxAbs) * 50
                   return (
                     <tr key={s.sector} className="border-b border-[#16161a] last:border-0">
                       <td className="py-2 pr-3 text-[#e4e4e7]">{s.sector}</td>
@@ -48,9 +49,9 @@ export function SectorsPage({ layer }: { layer: Layer }) {
                           <span className="relative h-1.5 w-28 rounded-full bg-[#18181b]">
                             <span className="absolute inset-y-0 left-1/2 w-px bg-[#3f3f46]" />
                             <span
-                              className={s.avg_change_percent >= 0 ? 'absolute inset-y-0 rounded-full bg-[#00e599]' : 'absolute inset-y-0 rounded-full bg-[#ff3b56]'}
+                              className={change >= 0 ? 'absolute inset-y-0 rounded-full bg-[#00e599]' : 'absolute inset-y-0 rounded-full bg-[#ff3b56]'}
                               style={
-                                s.avg_change_percent >= 0
+                                change >= 0
                                   ? { left: '50%', width: `${width}%` }
                                   : { right: '50%', width: `${width}%` }
                               }

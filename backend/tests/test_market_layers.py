@@ -75,15 +75,34 @@ def test_movers_global_merges_all_markets() -> None:
     assert markets == {"US", "SGX", "IDX"}
 
 
-def test_sectors_average_change() -> None:
-    quotes = [_quote("BBCA.JK", 2.0), _quote("BBRI.JK", 4.0), _quote("TLKM.JK", -1.0)]
-    with patch("app.services.market_layers.yf_service.get_batch_quotes", return_value=quotes):
+def _usd(frm: str, to: str) -> dict:
+    return {"rate": {"USD": 1.0, "SGD": 0.75, "IDR": 0.00006}[frm]}
+
+
+def test_sectors_weighted_by_market_cap() -> None:
+    # B7: BBCA is three times BBRI's size, so the sector moves 3/4 with BBCA.
+    quotes = [_quote("BBCA.JK", 2.0, cap=3e15), _quote("BBRI.JK", 4.0, cap=1e15), _quote("TLKM.JK", -1.0)]
+    with (
+        patch("app.services.market_layers.yf_service.get_batch_quotes", return_value=quotes),
+        patch("app.services.market_layers.fx.rate", side_effect=_usd),
+    ):
         res = market_layers.get_sectors("IDX")
     fin = next(s for s in res.sectors if s.sector == "Financials")
-    assert fin.avg_change_percent == pytest.approx(3.0)
+    assert fin.avg_change_percent == pytest.approx(2.5)
     assert fin.count == 2
     assert fin.best == "BBRI.JK"
-    assert fin.by_market == {"IDX": pytest.approx(3.0)}
+    assert fin.by_market == {"IDX": pytest.approx(2.5)}
+
+
+def test_sector_without_caps_has_no_figure() -> None:
+    quotes = [_quote("BBCA.JK", 2.0, cap=None), _quote("BBRI.JK", 4.0, cap=None)]
+    with (
+        patch("app.services.market_layers.yf_service.get_batch_quotes", return_value=quotes),
+        patch("app.services.market_layers.fx.rate", side_effect=_usd),
+    ):
+        res = market_layers.get_sectors("IDX")
+    fin = next(s for s in res.sectors if s.sector == "Financials")
+    assert fin.avg_change_percent is None and fin.by_market == {}
 
 
 def test_screener_filters() -> None:

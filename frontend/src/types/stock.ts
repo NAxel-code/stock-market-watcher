@@ -565,7 +565,7 @@ export interface MoversResponse {
 
 export interface SectorRow {
   sector: string
-  avg_change_percent: number
+  avg_change_percent: number | null
   count: number
   best?: string | null
   worst?: string | null

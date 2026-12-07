@@ -541,7 +541,7 @@ class MoversResponse(BaseModel):
 
 class SectorRow(BaseModel):
     sector: str
-    avg_change_percent: float
+    avg_change_percent: float | None  # B7: market-cap weighted; None when no member has a cap
     count: int
     best: str | None = None
     worst: str | None = None
