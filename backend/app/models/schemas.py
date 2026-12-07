@@ -388,10 +388,11 @@ class PortfolioAllocationBreakdown(BaseModel):
 
 
 class PortfolioRiskMetrics(BaseModel):
-    portfolio_beta: float
-    annualized_volatility: float
-    max_drawdown: float
-    sharpe_ratio: float
+    # B4: from a year of daily closes (listing currency); None when any holding has no history
+    portfolio_beta: float | None = None
+    annualized_volatility: float | None = None
+    max_drawdown: float | None = None
+    sharpe_ratio: float | None = None
     position_cap_warnings: list[str]
 
 
@@ -408,7 +409,7 @@ class PortfolioAnalysisResponse(BaseModel):
     holdings: list[HoldingPerformance]
     allocation: PortfolioAllocationBreakdown
     risk: PortfolioRiskMetrics
-    benchmark_comparison: dict[str, float]
+    benchmark_comparison: dict[str, float | None]
 
 
 class PortfolioAnalyzeRequest(BaseModel):

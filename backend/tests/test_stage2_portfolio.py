@@ -1,0 +1,63 @@
+"""Stage 2 portfolio fixes: B4 risk from history, B5 caps on single stocks, B6 whole-portfolio maths."""
+
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from app.core.exceptions import StockNotFoundError
+from app.models.schemas import HistoryPoint, PortfolioHoldingItem, StockHistoryResponse
+from app.services import portfolio_engine
+
+DAYS = pd.bdate_range("2025-12-08", periods=250)
+
+
+def _history(closes: np.ndarray, ticker: str) -> StockHistoryResponse:
+    pts = [HistoryPoint(timestamp=d.isoformat(), open=c, high=c, low=c, close=c, volume=0) for d, c in zip(DAYS, closes, strict=True)]
+    return StockHistoryResponse(ticker=ticker, period="1y", data=pts)
+
+
+def _series(seed: int, drift: float = 0.0004, vol: float = 0.01) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    return 100 * np.cumprod(1 + rng.normal(drift, vol, len(DAYS)))
+
+
+def _holding(ticker: str, shares: float, cost: float, asset_type: str = "EQUITY") -> PortfolioHoldingItem:
+    return PortfolioHoldingItem(id=ticker, ticker=ticker, company_name=ticker, exchange="US", asset_type=asset_type,
+                                shares=shares, cost_basis=cost, currency="USD", country="US", sector="X")
+
+
+def _fake_history(series: dict[str, np.ndarray]):
+    def get_history(ticker: str, period: str = "1y") -> StockHistoryResponse:
+        if ticker not in series:
+            raise StockNotFoundError(ticker)
+        return _history(series[ticker], ticker)
+    return get_history
+
+
+def _analyze(holdings, series, **kw):
+    with (
+        patch("app.services.portfolio_engine.yf_service.get_batch_quotes", return_value=[]),
+        patch("app.services.portfolio_engine.data_collector.convert_fx",
+              side_effect=lambda amount, frm, to: {"converted_amount": amount, "rate": 1.0}),
+        patch("app.services.portfolio_engine.yf_service.get_history", side_effect=_fake_history(series)),
+    ):
+        return portfolio_engine.analyze_portfolio(holdings, "USD", **kw)
+
+
+def test_risk_depends_on_the_holdings() -> None:
+    bench = {"VWRA.L": _series(1), "^STI": _series(2), "^GSPC": _series(3), "^IRX": np.full(len(DAYS), 4.0)}
+    calm = _analyze([_holding("AAA", 10, 100)], {**bench, "AAA": _series(4, vol=0.005)})
+    wild = _analyze([_holding("BBB", 10, 100)], {**bench, "BBB": _series(5, vol=0.03)})
+    assert calm.risk.annualized_volatility < wild.risk.annualized_volatility
+    assert calm.risk.portfolio_beta != wild.risk.portfolio_beta
+    assert calm.risk.max_drawdown is not None and calm.risk.max_drawdown <= 0
+    assert calm.benchmark_comparison["vwra_all_world_1y_return_pct"] == pytest.approx(
+        (bench["VWRA.L"][-1] / bench["VWRA.L"][0] - 1) * 100, abs=0.01)
+
+
+def test_missing_history_leaves_risk_empty() -> None:
+    res = _analyze([_holding("AAA", 10, 100)], {})
+    assert res.risk.portfolio_beta is None and res.risk.annualized_volatility is None
+    assert res.risk.sharpe_ratio is None and res.benchmark_comparison["sti_1y_return_pct"] is None

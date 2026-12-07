@@ -8,8 +8,12 @@ Clean multi-asset holdings tracker:
 """
 
 import logging
+import math
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+
+import pandas as pd
 
 from app.models.schemas import (
     HoldingPerformance,
@@ -130,6 +134,80 @@ HISTORICAL_FX_RATES_TO_SGD = {
 }
 
 
+BETA_BENCHMARK = "VWRA.L"
+BENCHMARKS = {
+    "vwra_all_world_1y_return_pct": "VWRA.L",
+    "sti_1y_return_pct": "^STI",
+    "sp500_1y_return_pct": "^GSPC",
+}
+RISK_FREE = "^IRX"  # 13-week US T-bill yield, in percent
+
+
+def _closes(ticker: str) -> pd.Series | None:
+    """One year of daily closes keyed by calendar date, or None when the source has none."""
+    try:
+        hist = yf_service.get_history(ticker, "1y")
+    except Exception as exc:
+        logger.debug("No history for %s: %s", ticker, exc)
+        return None
+    if not hist.data:
+        return None
+    s = pd.Series({pd.Timestamp(p.timestamp).date(): p.close for p in hist.data}, dtype=float)
+    return s[~s.index.duplicated(keep="last")].sort_index()
+
+
+def _round(x: float | None, nd: int = 2) -> float | None:
+    return None if x is None or not math.isfinite(x) else round(x, nd)
+
+
+def _risk_and_benchmarks(weights: dict[str, float]) -> tuple[dict, dict]:
+    """B4: beta, volatility, drawdown and Sharpe from a year of daily closes, weighted by today's weights.
+
+    Returns are in each listing's own currency (FX moves are not in these figures). Any holding without history
+    leaves every risk figure empty rather than describing part of the portfolio.
+    """
+    tickers = list(weights) + [BETA_BENCHMARK, *BENCHMARKS.values(), RISK_FREE]
+    with ThreadPoolExecutor(max_workers=min(10, len(tickers))) as pool:
+        closes = dict(zip(tickers, pool.map(_closes, tickers), strict=True))
+
+    bench = {key: (_round((c.iloc[-1] / c.iloc[0] - 1) * 100) if c is not None and len(c) > 1 else None)
+             for key, c in ((k, closes[t]) for k, t in BENCHMARKS.items())}
+    empty = {"portfolio_beta": None, "annualized_volatility": None, "max_drawdown": None, "sharpe_ratio": None}
+    total = sum(weights.values())
+    if total <= 0 or any(closes[t] is None or len(closes[t]) < 20 for t in weights):
+        return empty, bench
+
+    prices = pd.DataFrame({t: closes[t] for t in weights}).sort_index().ffill().dropna()
+    rets = prices.pct_change().dropna()
+    if len(rets) < 20:
+        return empty, bench
+    port = sum(rets[t] * (w / total) for t, w in weights.items())
+
+    vol = float(port.std() * math.sqrt(252))
+    wealth = (1 + port).cumprod()
+    drawdown = float((wealth / wealth.cummax() - 1).min())
+
+    beta = None
+    b = closes[BETA_BENCHMARK]
+    if b is not None:
+        pair = pd.concat([port, b.pct_change()], axis=1, join="inner").dropna()
+        if len(pair) >= 20 and pair.iloc[:, 1].var() > 0:
+            beta = float(pair.iloc[:, 0].cov(pair.iloc[:, 1]) / pair.iloc[:, 1].var())
+
+    sharpe = None
+    rf = closes[RISK_FREE]
+    if rf is not None and vol > 0:
+        sharpe = (float(port.mean() * 252) - float(rf.iloc[-1]) / 100) / vol
+
+    risk = {
+        "portfolio_beta": _round(beta),
+        "annualized_volatility": _round(vol * 100, 1),
+        "max_drawdown": _round(drawdown * 100, 1),
+        "sharpe_ratio": _round(sharpe),
+    }
+    return risk, bench
+
+
 def analyze_portfolio(
     holdings: list[PortfolioHoldingItem],
     base_currency: str = "USD",
@@ -243,20 +321,12 @@ def analyze_portfolio(
     total_pnl_base = total_value_base - total_cost_base
     total_pnl_pct = (total_pnl_base / total_cost_base * 100.0) if total_cost_base > 0 else 0.0
 
-    risk = PortfolioRiskMetrics(
-        portfolio_beta=1.04,
-        annualized_volatility=14.8,
-        max_drawdown=-9.4,
-        sharpe_ratio=1.65,
-        position_cap_warnings=position_warnings,
-    )
-
-    benchmarks = {
-        "portfolio_total_return_pct": round(total_pnl_pct, 2),
-        "vwra_all_world_sgd_return_pct": 14.8,
-        "sti_singapore_sgd_return_pct": 8.4,
-        "sp500_us_sgd_return_pct": 16.2,
-    }
+    weights: dict[str, float] = {}
+    for p in holding_performances:
+        weights[p.holding.ticker] = weights.get(p.holding.ticker, 0.0) + p.current_value_base
+    risk_figures, bench_returns = _risk_and_benchmarks(weights)
+    risk = PortfolioRiskMetrics(**risk_figures, position_cap_warnings=position_warnings)
+    benchmarks = {"portfolio_total_return_pct": round(total_pnl_pct, 2), **bench_returns}
 
     return PortfolioAnalysisResponse(
         base_currency=base_currency,

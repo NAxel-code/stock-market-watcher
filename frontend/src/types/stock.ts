@@ -360,10 +360,10 @@ export interface PortfolioAllocationBreakdown {
 }
 
 export interface PortfolioRiskMetrics {
-  portfolio_beta: number
-  annualized_volatility: number
-  max_drawdown: number
-  sharpe_ratio: number
+  portfolio_beta: number | null
+  annualized_volatility: number | null
+  max_drawdown: number | null
+  sharpe_ratio: number | null
   position_cap_warnings: string[]
 }
 
@@ -380,7 +380,7 @@ export interface PortfolioAnalysisResponse {
   holdings: HoldingPerformance[]
   allocation: PortfolioAllocationBreakdown
   risk: PortfolioRiskMetrics
-  benchmark_comparison: Record<string, number>
+  benchmark_comparison: Record<string, number | null>
 }
 
 export interface AuthUserProfile {

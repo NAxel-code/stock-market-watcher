@@ -31,7 +31,7 @@ import type {
   PortfolioAnalysisResponse,
 } from '@/types/stock'
 import { MARKET_META, layerToMarket, tickerInLayer, type Layer } from '@/lib/markets'
-import { layerEyebrow } from '@/components/layers/shared'
+import { layerEyebrow, NotConnected } from '@/components/layers/shared'
 import { isSampleHoldings } from '@/lib/portfolio-sample'
 
 type AllocationTab = 'SECTOR' | 'COUNTRY' | 'CURRENCY'
@@ -488,11 +488,15 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                 <div className="mt-4 pt-3 border-t border-[#222226] grid grid-cols-2 gap-2 text-xs font-mono">
                   <div>
                     <span className="text-[#71717a] text-[10px]">Beta (vs Benchmark)</span>
-                    <p className="font-bold text-[#f4f4f5]">{analysis.risk.portfolio_beta.toFixed(2)}</p>
+                    <p className="font-bold text-[#f4f4f5]">
+                      {analysis.risk.portfolio_beta !== null ? analysis.risk.portfolio_beta.toFixed(2) : <NotConnected />}
+                    </p>
                   </div>
                   <div>
                     <span className="text-[#71717a] text-[10px]">Annualized Volatility</span>
-                    <p className="font-bold text-[#f4f4f5]">{analysis.risk.annualized_volatility.toFixed(1)}%</p>
+                    <p className="font-bold text-[#f4f4f5]">
+                      {analysis.risk.annualized_volatility !== null ? `${analysis.risk.annualized_volatility.toFixed(1)}%` : <NotConnected />}
+                    </p>
                   </div>
                 </div>
               </div>
