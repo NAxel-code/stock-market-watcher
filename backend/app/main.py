@@ -15,6 +15,7 @@ from app.api.v1 import (
     auth,
     instruments,
     market,
+    markets,
     portfolio,
     securities,
     stocks,
@@ -88,6 +89,7 @@ app.include_router(securities.router, prefix="/api/v1")
 app.include_router(portfolio.router, prefix="/api/v1")
 app.include_router(stream.router, prefix="/api/v1")
 app.include_router(instruments.router, prefix="/api/v1")
+app.include_router(markets.router, prefix="/api/v1")
 
 
 @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])

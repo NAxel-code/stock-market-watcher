@@ -664,16 +664,18 @@ def get_market_summary() -> MarketSummaryResponse:
     return MarketSummaryResponse(**result)
 
 
-def get_all_market_statuses() -> MarketStatusResponse:
-    """Get detailed market session status for IDX, US, and SGX markets."""
-    idx_status = get_market_session_status("IDX")
-    us_status = get_market_session_status("US")
-    sgx_status = get_market_session_status("SGX")
-    return MarketStatusResponse(
-        idx=MarketSessionInfo(**idx_status),
-        us=MarketSessionInfo(**us_status),
-        sgx=MarketSessionInfo(**sgx_status),
-    )
+def get_all_market_statuses(now: datetime | None = None) -> MarketStatusResponse:
+    """Get detailed market session status for IDX, US, and SGX markets; exchange holidays count as closed."""
+    from app.services import market_profiles
+
+    def _status(market: str) -> MarketSessionInfo:
+        info = dict(get_market_session_status(market))
+        holiday = market_profiles.holiday_now(market, now)
+        if holiday:
+            info.update(is_open=False, session_name=f"Holiday: {holiday}")
+        return MarketSessionInfo(**info)
+
+    return MarketStatusResponse(idx=_status("IDX"), us=_status("US"), sgx=_status("SGX"))
 
 
 def _fetch_local_benchmark_history(ticker: str, period: str = "1y") -> tuple[str, str, Any]:
