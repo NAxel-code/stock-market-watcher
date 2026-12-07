@@ -463,6 +463,12 @@ class AuthLoginRequest(BaseModel):
     workspace_id: str | None = Field(default=None, max_length=64)
 
 
+class AdminLoginRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    password: str = Field(..., min_length=1, max_length=128)
+    otp: str = Field(..., pattern=r"^\d{6}$")
+
+
 class AuthUserProfile(BaseModel):
     id: str
     email: str

@@ -40,6 +40,8 @@ const COPY = {
     invalidEmail: 'Enter a valid email address.',
     shortPassword: 'Password must be at least 6 characters.',
     emptyPassword: 'Enter your password.',
+    otp: 'Authenticator code',
+    badOtp: 'Enter the 6-digit code from your authenticator app.',
     welcome: 'Signed in as',
     created: 'Account created for',
     toUser: 'Not an admin? Use the regular sign in',
@@ -59,6 +61,8 @@ const COPY = {
     invalidEmail: 'Masukkan alamat email yang valid.',
     shortPassword: 'Kata sandi minimal 6 karakter.',
     emptyPassword: 'Masukkan kata sandi.',
+    otp: 'Kode autentikator',
+    badOtp: 'Masukkan kode 6 digit dari aplikasi autentikator.',
     welcome: 'Masuk sebagai',
     created: 'Akun dibuat untuk',
     toUser: 'Bukan admin? Pakai halaman masuk biasa',
@@ -76,6 +80,7 @@ export function LoginForm({ variant }: { variant: 'user' | 'admin' }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const [otp, setOtp] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -87,7 +92,7 @@ export function LoginForm({ variant }: { variant: 'user' | 'admin' }) {
       password,
       displayName: displayName || undefined,
     })
-    if (parsed.success) return null
+    if (parsed.success) return isAdmin && !/^\d{6}$/.test(otp.replace(/\s/g, '')) ? t.badOtp : null
     const field = parsed.error.issues[0]?.path[0]
     if (field === 'email') return t.invalidEmail
     if (field === 'password') return isRegister ? t.shortPassword : t.emptyPassword
@@ -104,7 +109,7 @@ export function LoginForm({ variant }: { variant: 'user' | 'admin' }) {
     try {
       const workspaceId = ensureClientWorkspaceId()
       const res = isAdmin
-        ? await loginAdminAccount({ email: email.trim(), password })
+        ? await loginAdminAccount({ email: email.trim(), password, otp: otp.replace(/\s/g, '') })
         : isRegister
         ? await registerAccount({
             email: email.trim(),
@@ -194,6 +199,19 @@ export function LoginForm({ variant }: { variant: 'user' | 'admin' }) {
           </label>
           {isRegister && <p className="mt-1 text-xs text-[#71717a]">{t.passwordHint}</p>}
         </div>
+        {isAdmin && (
+          <label className="block text-sm">
+            <span className="text-[#a1a1aa]">{t.otp}</span>
+            <Input
+              value={otp}
+              onChange={(e) => setOtp(e.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={7}
+              className="mt-1 h-9 border-[#222226] bg-[#0f0f12] tabular-nums"
+            />
+          </label>
+        )}
 
         {error && (
           <p role="alert" className="text-sm text-[#ff3b56]">

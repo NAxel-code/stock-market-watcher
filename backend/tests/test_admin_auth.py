@@ -12,6 +12,13 @@ from app.db.store import PersistenceStore
 
 ADMIN_EMAIL = "admin@stockpulse.test"
 ADMIN_PASSWORD = "correct-horse-battery"
+TOTP_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # RFC 6238 test key "12345678901234567890"
+
+
+@pytest.fixture(autouse=True)
+def admin_totp(monkeypatch):
+    monkeypatch.setattr(security.settings, "admin_totp_secret", TOTP_SECRET)
+    monkeypatch.setattr(security, "_last_admin_totp_step", -1)
 
 
 @pytest.fixture
@@ -33,7 +40,10 @@ def _register_user(client: TestClient, email: str = "user@stockpulse.test") -> s
 
 
 def _admin_token(client: TestClient) -> str:
-    res = client.post("/api/v1/auth/admin/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
+    res = client.post(
+        "/api/v1/auth/admin/login",
+        json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD, "otp": security.totp_code(TOTP_SECRET)},
+    )
     assert res.status_code == 200
     return res.json()["access_token"]
 
@@ -101,13 +111,13 @@ def test_register_is_always_user(client: TestClient, isolated_store) -> None:
 
 def test_admin_login_rejects_user(client: TestClient, isolated_store) -> None:
     _register_user(client)
-    res = client.post("/api/v1/auth/admin/login", json={"email": "user@stockpulse.test", "password": "secret123"})
+    res = client.post("/api/v1/auth/admin/login", json={"email": "user@stockpulse.test", "password": "secret123", "otp": "000000"})
     assert res.status_code == 403
 
 
 def test_admin_login_rejects_wrong_password(client: TestClient, isolated_store) -> None:
     _seed_admin(isolated_store)
-    res = client.post("/api/v1/auth/admin/login", json={"email": ADMIN_EMAIL, "password": "wrong-password"})
+    res = client.post("/api/v1/auth/admin/login", json={"email": ADMIN_EMAIL, "password": "wrong-password", "otp": "000000"})
     assert res.status_code == 401
 
 
@@ -120,10 +130,44 @@ def test_admin_login_accepts_admin_and_me_has_role(client: TestClient, isolated_
 
 
 def test_user_login_returns_role(client: TestClient, isolated_store) -> None:
+    _register_user(client)
+    res = client.post("/api/v1/auth/login", json={"email": "user@stockpulse.test", "password": "secret123"})
+    assert res.status_code == 200
+    assert res.json()["user"]["role"] == "user"
+
+
+def test_user_login_refuses_admin_account(client: TestClient, isolated_store) -> None:
+    """A2: the public sign-in must not hand out admin tokens without the second factor."""
     _seed_admin(isolated_store)
     res = client.post("/api/v1/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
-    assert res.status_code == 200
-    assert res.json()["user"]["role"] == "admin"
+    assert res.status_code == 403
+
+
+def test_totp_matches_rfc6238_vector() -> None:
+    assert security.totp_code(TOTP_SECRET, at=59) == "287082"
+    assert security.totp_code(TOTP_SECRET, at=1111111109) == "081804"
+
+
+def test_admin_login_requires_valid_otp(client: TestClient, isolated_store) -> None:
+    _seed_admin(isolated_store)
+    body = {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}
+    assert client.post("/api/v1/auth/admin/login", json=body).status_code == 422
+    wrong = "000000" if security.totp_code(TOTP_SECRET) != "000000" else "111111"
+    assert client.post("/api/v1/auth/admin/login", json={**body, "otp": wrong}).status_code == 401
+
+
+def test_admin_login_rejects_replayed_otp(client: TestClient, isolated_store) -> None:
+    _seed_admin(isolated_store)
+    _admin_token(client)
+    body = {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD, "otp": security.totp_code(TOTP_SECRET)}
+    assert client.post("/api/v1/auth/admin/login", json=body).status_code == 401
+
+
+def test_admin_login_closed_without_totp_secret(client: TestClient, isolated_store, monkeypatch) -> None:
+    _seed_admin(isolated_store)
+    monkeypatch.setattr(security.settings, "admin_totp_secret", "")
+    body = {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD, "otp": "123456"}
+    assert client.post("/api/v1/auth/admin/login", json=body).status_code == 503
 
 
 @pytest.mark.parametrize("path,target", [

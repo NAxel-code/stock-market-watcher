@@ -1,11 +1,14 @@
 """Authentication, JWT token lifecycle, and owner isolation helpers."""
 
+import base64
 import hashlib
 import hmac
 import logging
 import os
 import re
 import secrets
+import struct
+import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated
 
@@ -163,6 +166,36 @@ def get_authenticated_user(
 
 
 ADMIN_MIN_PASSWORD_LENGTH = 12
+TOTP_STEP_SECONDS = 30
+_last_admin_totp_step = -1
+
+
+def totp_code(secret_b32: str, at: float | None = None) -> str:
+    """RFC 6238 six-digit code (SHA-1, 30 s steps), as authenticator apps produce."""
+    step = int((time.time() if at is None else at) // TOTP_STEP_SECONDS)
+    return _hotp(secret_b32, step)
+
+
+def _hotp(secret_b32: str, counter: int) -> str:
+    key = base64.b32decode(secret_b32.replace(" ", "").upper() + "=" * (-len(secret_b32.replace(" ", "")) % 8))
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return f"{value % 1_000_000:06d}"
+
+
+def verify_admin_totp(code: str) -> None:
+    """Check the admin's second factor. Allows one step of clock drift and refuses a reused code."""
+    global _last_admin_totp_step
+    secret = settings.admin_totp_secret.strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Two-factor login is not set up on this server")
+    now_step = int(time.time() // TOTP_STEP_SECONDS)
+    for step in (now_step - 1, now_step, now_step + 1):
+        if step > _last_admin_totp_step and hmac.compare_digest(_hotp(secret, step), code):
+            _last_admin_totp_step = step
+            return
+    raise HTTPException(status_code=401, detail="Invalid two-factor code")
 
 
 def require_admin(
