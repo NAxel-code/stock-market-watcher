@@ -43,12 +43,13 @@ BYPASS_HEADERS = (
 def company_name(api_url: str, ticker: str) -> str:
     req = urllib.request.Request(f"{api_url}/api/v1/stocks/{ticker}/quote", headers=BYPASS_HEADERS)
     with urllib.request.urlopen(req, timeout=20) as resp:
-        body = resp.read()
+        body, final_url, status = resp.read(), resp.geturl(), resp.status
     try:
         return json.loads(body)["company_name"]
     except ValueError:
         sys.exit(
-            f"{req.full_url} did not return JSON (got {body[:60]!r}). "
+            f"{req.full_url} did not return JSON: HTTP {status} from {final_url.split('?')[0]} "
+            f"(got {body[:60]!r}). "
             "If this is a protected Vercel preview, set VERCEL_AUTOMATION_BYPASS_SECRET."
         )
 
@@ -76,6 +77,13 @@ def main() -> int:
             errors: list[str] = []
             page.on("console", lambda msg, errs=errors: errs.append(msg.text) if msg.type == "error" else None)
             page.on("pageerror", lambda exc, errs=errors: errs.append(str(exc)))
+            # The console only says "status of 500"; record which request it was.
+            page.on(
+                "response",
+                lambda r, errs=errors: errs.append(f"HTTP {r.status} {r.request.method} {r.url.split('?')[0]}")
+                if r.status >= 400
+                else None,
+            )
 
             page.goto(f"{args.base_url}/stocks/{ticker}", wait_until="networkidle")
             page.wait_for_timeout(1500)
@@ -95,7 +103,7 @@ def main() -> int:
                 if not ok:
                     failures.append(f"{ticker}: {label}")
             if errors:
-                for err in errors[:5]:
+                for err in errors[:12]:
                     print(f"         console: {err[:200]}")
             page.close()
 

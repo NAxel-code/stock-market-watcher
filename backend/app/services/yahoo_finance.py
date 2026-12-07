@@ -451,6 +451,10 @@ def get_history(ticker: str, period: str = "1m") -> StockHistoryResponse:
     try:
         t = yf.Ticker(ticker)
         hist = t.history(period=yf_period, interval=yf_interval)
+        # Yahoo can send the current session's row with volume but no prices (NaN);
+        # NaN can't be encoded as JSON, so such rows are dropped.
+        if not hist.empty:
+            hist = hist.dropna(subset=["Open", "High", "Low", "Close"])
 
         if hist.empty:
             raise StockNotFoundError(ticker)

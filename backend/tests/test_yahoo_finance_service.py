@@ -127,3 +127,43 @@ def test_get_batch_quotes_skips_errors() -> None:
         batch = yf_service.get_batch_quotes(["GOOD", "BAD"])
         assert len(batch) == 1
         assert batch[0].ticker == "GOOD"
+
+
+def _history_frame(rows: list[tuple[str, float, float, float, float, int]]):
+    import pandas as pd
+
+    idx = pd.DatetimeIndex([pd.Timestamp(r[0], tz="Asia/Singapore") for r in rows])
+    return pd.DataFrame(
+        [r[1:] for r in rows], index=idx, columns=["Open", "High", "Low", "Close", "Volume"]
+    )
+
+
+def test_get_history_drops_rows_without_prices() -> None:
+    """Yahoo sends today's SGX row with NaN prices; NaN must not reach the JSON response."""
+    import json
+    import math
+
+    nan = math.nan
+    yf_service._history_cache.clear()
+    frame = _history_frame([
+        ("2026-12-04", 38.0, 38.5, 37.9, 38.2, 4_000_000),
+        ("2026-12-07", nan, nan, nan, nan, 5_393_800),
+    ])
+    with patch("yfinance.Ticker") as mock_ticker:
+        mock_ticker.return_value.history.return_value = frame
+        result = yf_service.get_history("D05.SI", "1m")
+
+    assert [p.close for p in result.data] == [38.2]
+    json.dumps(result.model_dump(), allow_nan=False)
+
+
+def test_get_history_all_rows_without_prices_is_not_found() -> None:
+    import math
+
+    nan = math.nan
+    yf_service._history_cache.clear()
+    frame = _history_frame([("2026-12-07", nan, nan, nan, nan, 100)])
+    with patch("yfinance.Ticker") as mock_ticker:
+        mock_ticker.return_value.history.return_value = frame
+        with pytest.raises(StockNotFoundError):
+            yf_service.get_history("EMPTY.SI", "1m")
