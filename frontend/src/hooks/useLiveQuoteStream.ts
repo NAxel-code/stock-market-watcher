@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ensureClientWorkspaceId, getStreamQuotesUrl } from '@/lib/api'
+import { ensureClientWorkspaceId, fetchStreamTicket, getStreamQuotesUrl } from '@/lib/api'
 import { useUIStore } from '@/stores/useUIStore'
 import type { FXRateItem, StockQuote, TriggeredAlertEvent } from '@/types/stock'
 
@@ -38,16 +38,11 @@ export function useLiveQuoteStream(tickers: string[], enabled: boolean = true): 
 
     ensureClientWorkspaceId()
     const tickerList = tickerKey.split(',')
-    const streamUrl = getStreamQuotesUrl(tickerList)
     setStreamStatus('connecting')
 
     let es: EventSource | null = null
-    try {
-      es = new EventSource(streamUrl)
-    } catch {
-      setStreamStatus('polling')
-      return
-    }
+    let cancelled = false
+    let retryTimer: number | undefined
 
     const applyPayload = (raw: string) => {
       try {
@@ -86,56 +81,92 @@ export function useLiveQuoteStream(tickers: string[], enabled: boolean = true): 
       }
     }
 
-    es.onopen = () => {
-      setStreamStatus('live')
+    const attach = (source: EventSource) => {
+      source.onopen = () => {
+        setStreamStatus('live')
+      }
+
+      source.addEventListener('snapshot', (e: MessageEvent) => {
+        applyPayload(e.data)
+      })
+
+      source.addEventListener('tick', (e: MessageEvent) => {
+        applyPayload(e.data)
+      })
+
+      source.addEventListener('heartbeat', (e: MessageEvent) => {
+        setStreamStatus('live')
+        try {
+          const hb = JSON.parse(e.data) as { as_of?: string }
+          if (hb.as_of) setLastStreamTickAt(hb.as_of)
+        } catch {
+          // Ignore
+        }
+      })
+
+      source.addEventListener('alert', (e: MessageEvent) => {
+        try {
+          const alertEvt = JSON.parse(e.data) as TriggeredAlertEvent
+          toast.warning(`Price Alert: ${alertEvt.message}`, {
+            duration: 8000,
+          })
+          addTriggeredAlert({
+            id: alertEvt.alert_id,
+            ticker: alertEvt.ticker,
+            target_price: alertEvt.target_price,
+            condition: alertEvt.condition,
+            is_active: false,
+            created_at: alertEvt.triggered_at,
+            triggered_at: alertEvt.triggered_at,
+            triggered_price: alertEvt.current_price,
+            message: alertEvt.message,
+          })
+        } catch {
+          // Ignore malformed alert payload
+        }
+      })
+
+      // The server ends each window with 'reconnect'; reopen with a fresh ticket rather than
+      // letting the browser retry a URL whose ticket may have expired.
+      source.addEventListener('reconnect', () => reconnect(0))
+
+      source.onerror = () => {
+        // Browser EventSource auto-reconnects; indicate temporary polling fallback
+        setStreamStatus('polling')
+        // A refused ticket (401) closes the source for good: fetch a new ticket and retry.
+        if (source.readyState === 2) reconnect(3000)
+      }
     }
 
-    es.addEventListener('snapshot', (e: MessageEvent) => {
-      applyPayload(e.data)
-    })
-
-    es.addEventListener('tick', (e: MessageEvent) => {
-      applyPayload(e.data)
-    })
-
-    es.addEventListener('heartbeat', (e: MessageEvent) => {
-      setStreamStatus('live')
+    const connect = async () => {
+      let ticket: string | null = null
       try {
-        const hb = JSON.parse(e.data) as { as_of?: string }
-        if (hb.as_of) setLastStreamTickAt(hb.as_of)
+        ticket = (await fetchStreamTicket()).ticket
       } catch {
-        // Ignore
+        // No ticket: the stream still carries quotes and FX, just no alerts.
       }
-    })
-
-    es.addEventListener('alert', (e: MessageEvent) => {
+      if (cancelled) return
       try {
-        const alertEvt = JSON.parse(e.data) as TriggeredAlertEvent
-        toast.warning(`Price Alert: ${alertEvt.message}`, {
-          duration: 8000,
-        })
-        addTriggeredAlert({
-          id: alertEvt.alert_id,
-          ticker: alertEvt.ticker,
-          target_price: alertEvt.target_price,
-          condition: alertEvt.condition,
-          is_active: false,
-          created_at: alertEvt.triggered_at,
-          triggered_at: alertEvt.triggered_at,
-          triggered_price: alertEvt.current_price,
-          message: alertEvt.message,
-        })
+        es = new EventSource(getStreamQuotesUrl(tickerList, ticket))
       } catch {
-        // Ignore malformed alert payload
+        setStreamStatus('polling')
+        return
       }
-    })
-
-    es.onerror = () => {
-      // Browser EventSource auto-reconnects; indicate temporary polling fallback
-      setStreamStatus('polling')
+      attach(es)
     }
+
+    const reconnect = (delayMs: number) => {
+      es?.close()
+      es = null
+      window.clearTimeout(retryTimer)
+      retryTimer = window.setTimeout(() => void connect(), delayMs)
+    }
+
+    void connect()
 
     return () => {
+      cancelled = true
+      window.clearTimeout(retryTimer)
       es?.close()
     }
   }, [tickerKey, enabled, queryClient, setStreamStatus, setLastStreamTickAt, setFXRates, addTriggeredAlert])

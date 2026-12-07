@@ -82,21 +82,19 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
-export function getStreamQuotesUrl(tickers: string[]): string {
+/**
+ * A4: EventSource cannot send headers, so the stream URL carries a short-lived,
+ * stream-only ticket instead of the login token or workspace ID.
+ */
+export const fetchStreamTicket = (): Promise<{ ticket: string; expires_in: number }> =>
+  apiFetch('/api/v1/stream/ticket', { method: 'POST' })
+
+export function getStreamQuotesUrl(tickers: string[], ticket?: string | null): string {
   const params = new URLSearchParams()
   if (tickers.length > 0) {
     params.set('tickers', tickers.join(','))
   }
-  if (typeof window !== 'undefined') {
-    try {
-      const token = window.localStorage.getItem(AUTH_TOKEN_KEY)
-      const wsId = window.localStorage.getItem(WORKSPACE_ID_KEY)
-      if (token) params.set('token', token)
-      if (wsId) params.set('workspace_id', wsId)
-    } catch {
-      // Ignore storage errors
-    }
-  }
+  if (ticket) params.set('ticket', ticket)
   return `${API_URL}/api/v1/stream/quotes?${params.toString()}`
 }
 

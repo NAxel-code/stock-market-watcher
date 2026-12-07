@@ -1,7 +1,15 @@
 import React from 'react'
-import { render, act } from '@testing-library/react'
+import { render, act, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+const fetchStreamTicket = vi.fn()
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  fetchStreamTicket: () => fetchStreamTicket(),
+}))
+
+import { AUTH_TOKEN_KEY } from '@/lib/api'
 import { useLiveQuoteStream } from './useLiveQuoteStream'
 import { useUIStore } from '@/stores/useUIStore'
 import type { StockQuote } from '@/types/stock'
@@ -46,6 +54,8 @@ describe('useLiveQuoteStream hook', () => {
 
   beforeEach(() => {
     MockEventSource.latest = null
+    fetchStreamTicket.mockReset()
+    fetchStreamTicket.mockResolvedValue({ ticket: 'stream-ticket-1', expires_in: 300 })
     useUIStore.setState({ streamStatus: 'polling', triggeredAlerts: [] })
   })
 
@@ -53,7 +63,36 @@ describe('useLiveQuoteStream hook', () => {
     globalThis.EventSource = originalEventSource
   })
 
-  it('hydrates React Query quote cache and triggered alerts from SSE events', () => {
+  it('puts only a stream ticket in the URL, never the login token (A4)', async () => {
+    globalThis.EventSource = MockEventSource as unknown as typeof EventSource
+    window.localStorage.setItem(AUTH_TOKEN_KEY, 'secret-login-token')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <StreamHarness tickers={['AAPL']} />
+      </QueryClientProvider>
+    )
+    await waitFor(() => expect(MockEventSource.latest).not.toBeNull())
+    const url = MockEventSource.latest!.url
+    expect(url).toContain('ticket=stream-ticket-1')
+    expect(url).not.toContain('secret-login-token')
+    expect(url).not.toContain('token=')
+    expect(url).not.toContain('workspace_id')
+    window.localStorage.removeItem(AUTH_TOKEN_KEY)
+  })
+
+  it('opens an anonymous stream when no ticket can be issued', async () => {
+    globalThis.EventSource = MockEventSource as unknown as typeof EventSource
+    fetchStreamTicket.mockRejectedValue(new Error('401'))
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <StreamHarness tickers={['AAPL']} />
+      </QueryClientProvider>
+    )
+    await waitFor(() => expect(MockEventSource.latest).not.toBeNull())
+    expect(MockEventSource.latest!.url).not.toContain('ticket=')
+  })
+
+  it('hydrates React Query quote cache and triggered alerts from SSE events', async () => {
     globalThis.EventSource = MockEventSource as unknown as typeof EventSource
     const qc = new QueryClient()
 
@@ -63,7 +102,7 @@ describe('useLiveQuoteStream hook', () => {
       </QueryClientProvider>
     )
 
-    expect(MockEventSource.latest).not.toBeNull()
+    await waitFor(() => expect(MockEventSource.latest).not.toBeNull())
     expect(MockEventSource.latest?.url).toContain('/api/v1/stream/quotes')
 
     act(() => {

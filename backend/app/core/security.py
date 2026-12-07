@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
+STREAM_TICKET_TTL_SECONDS = 300
+_STREAM_SCOPE = "stream"
 _EPHEMERAL_DEV_SECRET: str | None = None
 _WORKSPACE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{3,64}$")
 SHARED_OWNER_ID = "ws:default"
@@ -75,6 +77,8 @@ def decode_access_token(token: str) -> dict[str, str] | None:
     """Validate and decode a Bearer JWT access token."""
     try:
         payload = jwt.decode(token, _get_jwt_secret(), algorithms=[ALGORITHM])
+        if payload.get("scope") == _STREAM_SCOPE:
+            return None
         user_id = payload.get("sub")
         email = payload.get("email", "")
         if not isinstance(user_id, str) or not user_id:
@@ -82,6 +86,34 @@ def decode_access_token(token: str) -> dict[str, str] | None:
         return {"id": user_id, "email": str(email)}
     except JWTError:
         return None
+
+
+def create_stream_ticket(owner_id: str) -> str:
+    """Short-lived, stream-only credential for URLs that cannot carry headers (A4).
+
+    It names the owner whose alerts the stream may push and nothing else: it is not
+    accepted as a login token, so a copy left in a server log is useless within minutes.
+    """
+    now = datetime.now(UTC)
+    payload = {
+        "scope": _STREAM_SCOPE,
+        "owner": owner_id,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=STREAM_TICKET_TTL_SECONDS)).timestamp()),
+    }
+    return jwt.encode(payload, _get_jwt_secret(), algorithm=ALGORITHM)
+
+
+def decode_stream_ticket(ticket: str) -> str | None:
+    """Owner ID from a valid stream ticket; None for anything else, login tokens included."""
+    try:
+        payload = jwt.decode(ticket, _get_jwt_secret(), algorithms=[ALGORITHM])
+    except JWTError:
+        return None
+    owner = payload.get("owner")
+    if payload.get("scope") != _STREAM_SCOPE or not isinstance(owner, str) or not owner:
+        return None
+    return owner
 
 
 def resolve_owner_id(
