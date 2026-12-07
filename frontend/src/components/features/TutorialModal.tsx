@@ -66,13 +66,12 @@ const STEPS: Step[] = [
     targetId: 'tour-market-status',
     targetLabel: 'Market Status Ribbon',
     Icon: Clock,
-    headline: 'Real-time trading status for Jakarta (IDX) and New York (US)',
+    headline: 'Trading status for the US, Singapore (SGX) and Jakarta (IDX)',
     description:
-      'The top Market Status Ribbon shows live trading status with a countdown to the next opening or closing bell.',
+      'The top Market Status Ribbon shows each exchange\'s sessions for today, holidays included, as published in its trading calendar.',
     tips: [
-      'Indonesia (IDX): Session 1 (09:00 - 12:00 WIB), Session 2 (13:30 - 16:00 WIB).',
-      'US Markets (New York): 21:30 - 04:00 WIB (or 20:30 WIB during Daylight Saving Time).',
-      'Quotes auto-refresh every 1 minute during market hours and 15 minutes when closed.',
+      'On an exchange holiday, hover that market\'s status to see the holiday\'s name.',
+      'Quotes auto-refresh every 1 minute while their own market is in session and every 15 minutes when it is closed.',
     ],
     accentBg: 'from-amber-500/10 via-amber-500/5 to-transparent border-amber-500/30',
     accentIcon: 'bg-amber-600 text-white',

@@ -33,7 +33,7 @@ describe('TutorialModal component', () => {
     render(<TutorialModal isOpen={true} onClose={vi.fn()} />)
     const nextBtn = screen.getByRole('button', { name: /Next/i })
     fireEvent.click(nextBtn)
-    expect(screen.getByText(/Real-time trading status/i)).toBeInTheDocument()
+    expect(screen.getByText(/Trading status for the US, Singapore/i)).toBeInTheDocument()
   })
 
   it('switches to Popular Tickers Cheat Sheet tab and displays stock list', () => {
