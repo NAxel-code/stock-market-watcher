@@ -31,6 +31,7 @@ PROFILES: dict[str, dict] = {
     "US": {
         "name": "NYSE / Nasdaq",
         "timezone": "America/New_York",
+        "yahoo_delay_min": 0,
         "calendar": "XNYS",
         "early_close": "13:00",
         "sessions": {d: [("Regular", "09:30", "16:00")] for d in range(5)},
@@ -48,6 +49,7 @@ PROFILES: dict[str, dict] = {
     "SGX": {
         "name": "Singapore Exchange (SGX-ST)",
         "timezone": "Asia/Singapore",
+        "yahoo_delay_min": 10,
         "calendar": "XSES",
         "early_close": None,
         "sessions": {d: [("Morning", "09:00", "12:00"), ("Afternoon", "13:00", "17:00")] for d in range(5)},
@@ -67,6 +69,7 @@ PROFILES: dict[str, dict] = {
     "IDX": {
         "name": "Indonesia Stock Exchange (BEI)",
         "timezone": "Asia/Jakarta",
+        "yahoo_delay_min": 10,
         "calendar": "XIDX",
         "early_close": None,
         "sessions": {
@@ -90,6 +93,7 @@ PROFILES: dict[str, dict] = {
     "LSE": {
         "name": "London Stock Exchange",
         "timezone": "Europe/London",
+        "yahoo_delay_min": 15,
         "calendar": "XLON",
         "early_close": "12:30",
         "sessions": {d: [("Continuous", "08:00", "16:30")] for d in range(5)},
@@ -235,6 +239,22 @@ def holiday_now(code: str, now: datetime | None = None) -> str | None:
     local = (now or datetime.now(tz)).astimezone(tz)
     h = _holiday_map(key).get(local.date().isoformat())
     return h["name"] if h else None
+
+
+def in_session(code: str, now: datetime | None = None) -> bool:
+    """True while one of today's sessions is running (holidays, breaks and weekends are False)."""
+    key = _check(code)
+    tz = ZoneInfo(PROFILES[key]["timezone"])
+    local = (now or datetime.now(tz)).astimezone(tz)
+    for s in trading_day(key, local.date())["sessions"]:
+        if _at(local.date(), s["start_local"], tz) <= local < _at(local.date(), s["end_local"], tz):
+            return True
+    return False
+
+
+def yahoo_delay_minutes(code: str) -> int:
+    """Minutes Yahoo Finance delays this exchange's prices (its exchangeDataDelayedBy; US is Nasdaq real time)."""
+    return PROFILES[_check(code)]["yahoo_delay_min"]
 
 
 def profile(code: str, on: date | None = None) -> dict:

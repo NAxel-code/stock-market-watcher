@@ -31,6 +31,11 @@ class StockQuoteResponse(BaseModel):
     distance_from_52w_high: float | None = None
     distance_from_52w_low: float | None = None
     sparkline_7d: list[float] = Field(default_factory=list)
+    # D6 provenance: where the price came from, when it was set, and whether it is live, delayed or a close
+    source: str | None = None
+    as_of: str | None = None
+    feed_type: Literal["live", "delayed", "close"] | None = None
+    delay_minutes: int | None = None
 
 
 class HistoryPoint(BaseModel):

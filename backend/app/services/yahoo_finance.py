@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
+import pandas as pd
 import yfinance as yf
 from cachetools import TTLCache
 
@@ -269,6 +270,51 @@ def _enrich_quote_metadata(data: dict[str, Any], ticker: str) -> None:
         data["sparkline_7d"] = [prev_close, current_price] if prev_close else [current_price]
 
 
+def _listing_market(ticker: str) -> str:
+    from app.services import registry
+
+    inst = registry.get(ticker)
+    if inst is not None:
+        return inst.market
+    t = ticker.upper()
+    return "IDX" if t.endswith(".JK") else "SGX" if t.endswith(".SI") else "LSE" if t.endswith(".L") else "US"
+
+
+def feed_type(ticker: str, now: datetime | None = None) -> tuple[str, int]:
+    """('live' | 'delayed' | 'close', Yahoo delay in minutes) for the ticker's market at `now`."""
+    from app.services import market_profiles
+
+    market = _listing_market(ticker)
+    delay = market_profiles.yahoo_delay_minutes(market)
+    if not market_profiles.in_session(market, now):
+        return "close", delay
+    return ("delayed" if delay else "live"), delay
+
+
+def _last_bar_time(t: Any) -> str | None:
+    """Time of the latest 1-minute bar: when the price was actually set (fast_info carries no time)."""
+    try:
+        bars = t.history(period="1d", interval="1m")
+        if isinstance(bars, pd.DataFrame) and not bars.empty:
+            return pd.Timestamp(bars.index[-1]).tz_convert("UTC").isoformat()
+    except Exception as exc:
+        logger.debug("1m bar lookup failed: %s", exc)
+    return None
+
+
+def _epoch_iso(value: Any) -> str | None:
+    try:
+        return datetime.fromtimestamp(int(value), UTC).isoformat() if value else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _stamp_provenance(data: dict[str, Any], ticker: str) -> None:
+    data.setdefault("source", "Yahoo Finance")
+    feed, delay = feed_type(ticker)
+    data["feed_type"], data["delay_minutes"] = feed, delay
+
+
 def get_quote(ticker: str) -> StockQuoteResponse:
     """Get real-time stock quote with fast_info primary engine, multi-level fallback, and caching."""
     cache_key = ticker.upper()
@@ -328,6 +374,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                 "currency": resolved_curr,
                 "sector": sector,
                 "industry": industry,
+                "as_of": _last_bar_time(t),
             }
         else:
             # 2. Secondary path: t.info fallback (slower ~1.5-2.5s)
@@ -369,6 +416,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                     "currency": fallback_curr,
                     "sector": sector_info[0] if sector_info else None,
                     "industry": sector_info[1] if sector_info else None,
+                    "as_of": _last_bar_time(t),
                 }
             else:
                 current_price = _safe_float(info.get("regularMarketPrice") or info.get("currentPrice"))
@@ -401,6 +449,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                     "currency": resolved_curr,
                     "sector": info.get("sector"),
                     "industry": info.get("industry"),
+                    "as_of": _epoch_iso(info.get("regularMarketTime")),
                 }
 
         if data["current_price"] == 0.0:
@@ -412,6 +461,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                 raise StockNotFoundError(ticker)
 
         _enrich_quote_metadata(data, ticker)
+        _stamp_provenance(data, ticker)
         _quote_cache[cache_key] = data
         _stale_quote_cache[cache_key] = data
         return StockQuoteResponse(**data, is_stale=False)
@@ -424,6 +474,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
         finnhub_fallback = _finnhub_provider.get_quote(ticker)
         if finnhub_fallback and finnhub_fallback.get("current_price", 0.0) > 0.0:
             _enrich_quote_metadata(finnhub_fallback, ticker)
+            _stamp_provenance(finnhub_fallback, ticker)
             _quote_cache[cache_key] = finnhub_fallback
             _stale_quote_cache[cache_key] = finnhub_fallback
             return StockQuoteResponse(**finnhub_fallback, is_stale=False)
