@@ -478,9 +478,12 @@ export interface CalendarEventsResponse {
     days_away: number
     market: 'US' | 'SGX' | 'IDX' | string
     type: string
-    ticker: string
+    ticker: string | null
     event: string
     status: string
+    datetime_iso?: string | null
+    source?: string
+    source_url?: string
   }>
 }
 

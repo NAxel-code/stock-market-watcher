@@ -11,7 +11,7 @@ import { layerApiParam, type Layer } from '@/lib/markets'
 import { layerEyebrow } from '@/components/layers/shared'
 
 export function CalendarPage({ layer }: { layer: Layer }) {
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'EARNINGS' | 'DIVIDEND'>('ALL')
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'EARNINGS' | 'DIVIDEND' | 'MACRO'>('ALL')
   const { language } = useUIStore()
   const isId = language === 'id'
 
@@ -89,7 +89,7 @@ export function CalendarPage({ layer }: { layer: Layer }) {
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <div className="flex items-center gap-1">
-              {(['ALL', 'EARNINGS', 'DIVIDEND'] as const).map((cat) => (
+              {(['ALL', 'EARNINGS', 'DIVIDEND', 'MACRO'] as const).map((cat) => (
                 <button
                   key={cat}
                   type="button"
@@ -141,9 +141,15 @@ export function CalendarPage({ layer }: { layer: Layer }) {
                     )}
                     <td className="py-2.5 text-[#a1a1aa] whitespace-nowrap">{ev.type}</td>
                     <td className="py-2.5 text-[#f4f4f5]">
-                      <Link href={`/stocks/${encodeURIComponent(ev.ticker)}`} className="hover:underline">
-                        {ev.event}
-                      </Link>
+                      {ev.ticker ? (
+                        <Link href={`/stocks/${encodeURIComponent(ev.ticker)}`} className="hover:underline">
+                          {ev.event}
+                        </Link>
+                      ) : (
+                        <a href={ev.source_url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                          {ev.event}
+                        </a>
+                      )}
                     </td>
                     <td className="py-2.5 text-right text-[10px] font-bold text-emerald-400 whitespace-nowrap">
                       {ev.status}

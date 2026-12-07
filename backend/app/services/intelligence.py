@@ -23,6 +23,7 @@ import httpx
 import yfinance as yf
 from cachetools import TTLCache
 
+from app.services import macro_calendar
 from app.services.fx import FXUnavailable
 from app.services.market_universe import MarketParam, markets_for, tickers_for
 
@@ -429,7 +430,7 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
 
 
 def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
-    """Quarter tracker plus upcoming earnings & ex-dividend events for a market layer's universe."""
+    """Quarter tracker plus upcoming earnings, ex-dividend and macro events (D2) for a market layer."""
     if market in _calendar_cache:
         return _calendar_cache[market]
 
@@ -453,6 +454,7 @@ def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=6) as pool:
         for res in pool.map(_fetch_ticker_calendar, watched):
             events.extend(res)
+    events.extend(macro_calendar.upcoming(tuple(markets_for(market)), today))
 
     events.sort(key=lambda e: e["date_iso"])
 
