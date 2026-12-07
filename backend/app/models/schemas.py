@@ -31,6 +31,7 @@ class StockQuoteResponse(BaseModel):
     distance_from_52w_high: float | None = None
     distance_from_52w_low: float | None = None
     sparkline_7d: list[float] = Field(default_factory=list)
+    change_7d_percent: float | None = None  # B1: from daily closes; None when history is missing
     # D6 provenance: where the price came from, when it was set, and whether it is live, delayed or a close
     source: str | None = None
     as_of: str | None = None

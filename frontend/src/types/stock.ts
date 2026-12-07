@@ -26,6 +26,7 @@ export interface StockQuote {
   distance_from_52w_high?: number
   distance_from_52w_low?: number
   sparkline_7d?: number[]
+  change_7d_percent?: number | null
 }
 
 export interface HistoryPoint {

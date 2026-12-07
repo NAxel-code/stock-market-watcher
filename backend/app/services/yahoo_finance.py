@@ -262,12 +262,32 @@ def _enrich_quote_metadata(data: dict[str, Any], ticker: str) -> None:
     if not data.get("sector") and t_upper in DEFAULT_SECTORS:
         data["sector"], data["industry"] = DEFAULT_SECTORS[t_upper]
 
-    # CoinGecko 7-Day Sparkline
-    if t_upper in _sparkline_cache:
-        data["sparkline_7d"] = _sparkline_cache[t_upper]
-    else:
-        prev_close = data.get("previous_close", current_price)
-        data["sparkline_7d"] = [prev_close, current_price] if prev_close else [current_price]
+    data["sparkline_7d"], data["change_7d_percent"] = _seven_day(t_upper, current_price)
+
+
+def _seven_day(ticker: str, current_price: float | None) -> tuple[list[float], float | None]:
+    """B1: daily closes from the last close at least 7 days before the latest bar, ending at the current price.
+
+    The 7-day change is measured against that first close. No history means no figure (never yesterday's close).
+    """
+    if ticker not in _sparkline_cache:
+        closes: list[float] = []
+        try:
+            hist = yf.Ticker(ticker).history(period="1mo", interval="1d")
+            if isinstance(hist, pd.DataFrame) and not hist.empty and "Close" in hist:
+                s = hist["Close"].dropna()
+                before = (s.index <= s.index[-1] - pd.Timedelta(days=7)).nonzero()[0]
+                if len(before):
+                    closes = [round(float(x), 4) for x in s.iloc[int(before[-1]):]]
+        except Exception as exc:
+            logger.debug("7-day history failed for %s: %s", ticker, exc)
+        _sparkline_cache[ticker] = closes
+    closes = list(_sparkline_cache[ticker])
+    if len(closes) < 2 or not closes[0]:
+        return [], None
+    if current_price:
+        closes[-1] = current_price
+    return closes, round((closes[-1] - closes[0]) / closes[0] * 100, 2)
 
 
 def _listing_market(ticker: str) -> str:
