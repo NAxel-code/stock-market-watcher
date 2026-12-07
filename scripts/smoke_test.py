@@ -1,0 +1,90 @@
+"""Six-ticker smoke test (rebuild plan, working rule 4).
+
+Opens the stock page for AAPL, NVDA, D05.SI, ES3.SI, BBCA.JK and GOTO.JK and checks four things:
+  1. the right company name (as the API reports it),
+  2. a currency symbol that matches the listing,
+  3. no other company's text,
+  4. no console errors.
+
+Run against a local or staging deployment:
+    python scripts/smoke_test.py --base-url http://localhost:3000 --api-url http://localhost:8000
+Exits non-zero if any check fails.
+"""
+
+import argparse
+import json
+import sys
+import urllib.request
+
+from playwright.sync_api import sync_playwright
+
+TICKERS = ["AAPL", "NVDA", "D05.SI", "ES3.SI", "BBCA.JK", "GOTO.JK"]
+
+
+def listing_symbol(ticker: str) -> str:
+    if ticker.endswith(".JK"):
+        return "Rp"
+    if ticker.endswith(".SI"):
+        return "S$"
+    return "$"
+
+
+def company_name(api_url: str, ticker: str) -> str:
+    with urllib.request.urlopen(f"{api_url}/api/v1/stocks/{ticker}/quote", timeout=20) as resp:
+        return json.load(resp)["company_name"]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--base-url", default="http://localhost:3000")
+    parser.add_argument("--api-url", default="http://localhost:8000")
+    parser.add_argument("--channel", default=None, help="Use an installed browser instead of Playwright's, e.g. msedge or chrome")
+    args = parser.parse_args()
+
+    names = {t: company_name(args.api_url, t) for t in TICKERS}
+    failures: list[str] = []
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, channel=args.channel)
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        # Show prices in each listing's own currency so the symbol check is meaningful.
+        context.add_init_script(
+            "localStorage.setItem('stockpulse-ui-store', JSON.stringify({state: {displayCurrency: 'NATIVE'}, version: 0}))"
+        )
+
+        for ticker in TICKERS:
+            page = context.new_page()
+            errors: list[str] = []
+            page.on("console", lambda msg, errs=errors: errs.append(msg.text) if msg.type == "error" else None)
+            page.on("pageerror", lambda exc, errs=errors: errs.append(str(exc)))
+
+            page.goto(f"{args.base_url}/stocks/{ticker}", wait_until="networkidle")
+            page.wait_for_timeout(1500)
+            text = page.inner_text("main") if page.locator("main").count() else page.inner_text("body")
+
+            checks = {
+                f"company name '{names[ticker]}'": names[ticker] in text,
+                f"currency symbol '{listing_symbol(ticker)}'": listing_symbol(ticker) in text,
+            }
+            for other, other_name in names.items():
+                if other != ticker:
+                    checks[f"no text from {other} ('{other_name}')"] = other_name not in text
+            checks["no console errors"] = not errors
+
+            for label, ok in checks.items():
+                print(f"  [{'OK' if ok else 'FAIL'}] {ticker}: {label}")
+                if not ok:
+                    failures.append(f"{ticker}: {label}")
+            if errors:
+                for err in errors[:5]:
+                    print(f"         console: {err[:200]}")
+            page.close()
+
+        browser.close()
+
+    print(f"\n{len(failures)} failure(s)" if failures else "\nAll smoke checks passed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
