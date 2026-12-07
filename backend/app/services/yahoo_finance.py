@@ -594,8 +594,32 @@ def _is_primary_listing(ticker: str, exchange: str) -> bool:
     return True
 
 
+# B8: the exchanges the app covers, by Yahoo exchange code.
+SEARCH_EXCHANGES = {
+    "NYQ", "NMS", "NGM", "NCM", "ASE", "PCX", "BTS", "NYS", "NAS",  # US: NYSE, Nasdaq tiers, NYSE American/Arca, Cboe
+    "SES",  # SGX
+    "JKT",  # IDX
+}
+SEARCH_TYPES = {"EQUITY", "ETF"}
+_US_NASDAQ = {"NMS", "NGM", "NCM", "NAS"}
+
+
+def _is_listing_we_cover(sym: str, exchange: str, quote_type: str) -> bool:
+    """B8: primary US, SGX and IDX shares and ETFs; no OTC ADRs, foreign exchanges, futures or US warrants/units."""
+    if exchange.upper() not in SEARCH_EXCHANGES or quote_type.upper() not in SEARCH_TYPES:
+        return False
+    s = sym.upper()
+    if exchange.upper() in _US_NASDAQ and len(s) == 5 and s[-1] in "WUR":  # Nasdaq 5th letter: warrant, unit, right
+        return False
+    return not any(tag in s for tag in ("-WT", "-WS", "-U", ".WS", ".U"))
+
+
 def search_tickers(query: str) -> list[StockSearchResult]:
-    """Search tickers by query string."""
+    """Search tickers by query string: primary US, SGX and IDX listings only (B8).
+
+    Yahoo ranks a company's home listing first, so a later result with the same company name (a depository receipt
+    or second line elsewhere, such as BBCA's SGX receipt IBKD.SI) is left out.
+    """
     cache_key = query.lower().strip()
     if cache_key in _search_cache:
         return [StockSearchResult(**r) for r in _search_cache[cache_key]]
@@ -605,11 +629,18 @@ def search_tickers(query: str) -> list[StockSearchResult]:
         quotes = results.quotes if hasattr(results, "quotes") else []
 
         items = []
+        seen_names: set[str] = set()
         for q in quotes:
             sym = q.get("symbol")
             if not sym:
                 continue
             raw_exch = q.get("exchange", "N/A")
+            if not _is_listing_we_cover(sym, raw_exch, q.get("quoteType", "")):
+                continue
+            company = (q.get("longname") or q.get("shortname") or sym).strip().lower()
+            if company in seen_names:
+                continue
+            seen_names.add(company)
             clean_exch = _clean_exchange_name(raw_exch, sym)
             curr = _resolve_ticker_currency(sym, raw_exch)
             is_pri = _is_primary_listing(sym, raw_exch)
