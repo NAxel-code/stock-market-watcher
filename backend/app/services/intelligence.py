@@ -32,6 +32,8 @@ from app.services.market_universe import MarketParam, markets_for, tickers_for
 logger = logging.getLogger(__name__)
 
 _macro_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=600)
+# B9: SORA is published once a day; its answer (or MAS being down) is kept for 30 minutes.
+_mas_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=1, ttl=1800)
 _news_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=32, ttl=300)
 _calendar_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=1800)
 _models_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=16, ttl=600)
@@ -113,11 +115,21 @@ def _fetch_us_treasury_curve() -> dict[str, Any]:
 
 
 def _fetch_mas_sora() -> dict[str, Any]:
-    """Live SORA from the MAS open API (D3). No typed-in rate: when MAS does not answer, the reason is returned."""
+    """Live SORA from the MAS open API (D3). No typed-in rate: when MAS does not answer, the reason is returned.
+
+    B9: a 1 s timeout and a 30-minute cache, so a slow MAS no longer holds up the Global and SGX macro pages.
+    """
+    if "sora" in _mas_cache:
+        return _mas_cache["sora"]
+    _mas_cache["sora"] = _fetch_mas_sora_live()
+    return _mas_cache["sora"]
+
+
+def _fetch_mas_sora_live() -> dict[str, Any]:
     url = "https://eservices.mas.gov.sg/api/action/datastore/search.json?resource_id=9a0bf149-308c-4bd2-832d-76c8e6cb47ed&limit=5&sort=end_of_day%20desc"
     reason = "MAS open API returned no SORA records"
     try:
-        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+        with httpx.Client(timeout=1.0, headers=_HTTP_HEADERS) as client:
             resp = client.get(url)
             if resp.status_code != 200:
                 reason = f"MAS open API answered HTTP {resp.status_code}"

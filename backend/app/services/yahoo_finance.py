@@ -38,6 +38,8 @@ logger = logging.getLogger(__name__)
 # TTL Caches - Increased TTL and capacity to maximize throughput and eliminate cold-start stalls
 _quote_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=1000, ttl=120)
 _history_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=300, ttl=3600)
+# B9: symbols Yahoo has no price for; every endpoint answers 404 at once for 10 minutes instead of asking again.
+_not_found_cache: TTLCache[str, bool] = TTLCache(maxsize=500, ttl=600)
 _search_cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(maxsize=200, ttl=600)
 _market_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=50, ttl=120)
 _sparkline_cache: TTLCache[str, list[float]] = TTLCache(maxsize=1000, ttl=3600)
@@ -343,6 +345,8 @@ def get_quote(ticker: str) -> StockQuoteResponse:
     if cache_key in _quote_cache:
         data = _quote_cache[cache_key]
         return StockQuoteResponse(**data, is_stale=False)
+    if cache_key in _not_found_cache:
+        raise StockNotFoundError(ticker)
 
     try:
         t = yf.Ticker(ticker)
@@ -437,7 +441,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                     "currency": fallback_curr,
                     "sector": sector_info[0] if sector_info else None,
                     "industry": sector_info[1] if sector_info else None,
-                    "as_of": _last_bar_time(t),
+                    "as_of": _last_bar_time(t) if current_price > 0 else None,
                 }
             else:
                 current_price = _safe_float(info.get("regularMarketPrice") or info.get("currentPrice"))
@@ -488,6 +492,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
         return StockQuoteResponse(**data, is_stale=False)
 
     except StockNotFoundError:
+        _not_found_cache[cache_key] = True
         raise
     except Exception as exc:
         logger.warning("yfinance error for %s: %s", ticker, exc)
@@ -516,6 +521,8 @@ def get_history(ticker: str, period: str = "1m") -> StockHistoryResponse:
     if cache_key in _history_cache:
         cached = _history_cache[cache_key]
         return StockHistoryResponse(**cached)
+    if ticker.upper() in _not_found_cache:
+        raise StockNotFoundError(ticker)
 
     yf_period, yf_interval = PERIOD_MAP.get(period_key, ("1mo", "1d"))
 
