@@ -210,6 +210,21 @@ def test_models_market_scoping() -> None:
     assert {s["ticker"] for s in res["trend_signals"]} == {"^JKSE", "^JKLQ45", "EIDO"}
     assert all(s["signal"] == "UNAVAILABLE" for s in res["trend_signals"])
     assert [t["market"] for t in res["stress_tests"]] == ["IDX"]
+    # B10: the IDX tab works on the IDX slice of the portfolio (BBCA alone), not on the whole portfolio.
+    assert res["concentration"]["top3_tickers"] == ["BBCA.JK"] and res["concentration"]["largest_pct"] == 100.0
+    assert res["concentration"]["by_currency"] == {"IDR": 100.0}
+    assert res["stress_tests"][0]["portfolio_pct"] == -15.0
+
+
+def test_models_global_uses_the_whole_portfolio() -> None:
+    intelligence._models_cache.clear()
+    with (
+        patch("app.services.intelligence.yf.Ticker", side_effect=Exception("offline")),
+        patch("app.services.fx._fetch_leg", side_effect=_fx_ok),
+    ):
+        res = intelligence.get_live_models_overview(base_currency="USD", market="GLOBAL")
+    assert len(res["concentration"]["top3_tickers"]) == 3
+    assert {"US", "SGX", "IDX"} <= {t["market"] for t in res["stress_tests"]}
 
 
 def test_models_without_fx_keeps_trend_signals_and_marks_portfolio_not_connected() -> None:

@@ -214,7 +214,8 @@ def _is_single_stock(h: PortfolioHoldingItem) -> bool:
     return inst.type == "stock" if inst is not None else h.asset_type.upper() == "EQUITY"
 
 
-def _market_of(h: PortfolioHoldingItem) -> str:
+def market_of_holding(h: PortfolioHoldingItem) -> str:
+    """The holding's listing market from the registry, else what the holding itself says."""
     inst = registry.get(h.ticker)
     return inst.market if inst is not None else h.exchange.upper()
 
@@ -347,7 +348,7 @@ def analyze_portfolio(
     shown = holding_performances
     market_value = market_weight = None
     if market:
-        shown = [p for p in holding_performances if _market_of(p.holding) == market]
+        shown = [p for p in holding_performances if market_of_holding(p.holding) == market]
         market_value = sum(p.current_value_base for p in shown)
         market_weight = (market_value / total_value_base * 100.0) if total_value_base > 0 else 0.0
 

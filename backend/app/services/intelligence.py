@@ -608,12 +608,24 @@ def get_live_models_overview(base_currency: str = "USD", market: MarketParam = "
         "base_currency": currency,
         "trend_signals": trend_signals,
     }
+    # B10: a market tab works on that market's slice of the portfolio as a portfolio of its own; Global on all of it.
+    holdings = [
+        h for h in portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO
+        if market == "GLOBAL" or portfolio_engine.market_of_holding(h) == market
+    ]
+    if not holdings:
+        result.update(
+            total_value_base=None,
+            concentration=None,
+            stress_tests=[],
+            portfolio_status={"status": "not_connected", "reason": f"The portfolio has no {market} holdings"},
+        )
+        _models_cache[cache_key] = result
+        return result
     try:
         # Live portfolio concentration & first-order stress tests
-        analysis = portfolio_engine.analyze_portfolio(
-            holdings=portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO,
-            base_currency=currency,
-        )
+        analysis = portfolio_engine.analyze_portfolio(holdings=holdings, base_currency=currency)
+        listed = {h.holding.ticker: portfolio_engine.market_of_holding(h.holding) for h in analysis.holdings}
         sorted_holdings = sorted(analysis.holdings, key=lambda h: h.weight_percent, reverse=True)
         top3 = sorted_holdings[:3]
         top3_pct = round(sum(h.weight_percent for h in top3), 1)
@@ -622,15 +634,15 @@ def get_live_models_overview(base_currency: str = "USD", market: MarketParam = "
         usd_weight = analysis.allocation.by_currency.get("USD", 0.0)
         us_tech_weight = sum(
             h.weight_percent for h in analysis.holdings
-            if h.holding.exchange == "US" and (h.holding.sector or "") == "Technology"
+            if listed[h.holding.ticker] == "US" and (h.holding.sector or "") == "Technology"
         )
         sg_bank_weight = sum(
             h.weight_percent for h in analysis.holdings
-            if h.holding.exchange == "SGX" and "Financial" in (h.holding.sector or "")
+            if listed[h.holding.ticker] == "SGX" and "Financial" in (h.holding.sector or "")
         )
         idx_weight = sum(
             h.weight_percent for h in analysis.holdings
-            if h.holding.exchange == "IDX"
+            if listed[h.holding.ticker] == "IDX"
         )
 
         total_val = analysis.total_value_base
