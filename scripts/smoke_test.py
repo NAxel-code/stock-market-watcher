@@ -77,6 +77,13 @@ def main() -> int:
             errors: list[str] = []
             page.on("console", lambda msg, errs=errors: errs.append(msg.text) if msg.type == "error" else None)
             page.on("pageerror", lambda exc, errs=errors: errs.append(str(exc)))
+            # The console only says "status of 500"; record which request it was.
+            page.on(
+                "response",
+                lambda r, errs=errors: errs.append(f"HTTP {r.status} {r.request.method} {r.url.split('?')[0]}")
+                if r.status >= 400
+                else None,
+            )
 
             page.goto(f"{args.base_url}/stocks/{ticker}", wait_until="networkidle")
             page.wait_for_timeout(1500)
@@ -96,7 +103,7 @@ def main() -> int:
                 if not ok:
                     failures.append(f"{ticker}: {label}")
             if errors:
-                for err in errors[:5]:
+                for err in errors[:12]:
                     print(f"         console: {err[:200]}")
             page.close()
 
