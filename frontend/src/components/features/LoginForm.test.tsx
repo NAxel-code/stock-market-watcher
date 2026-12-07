@@ -41,6 +41,14 @@ describe('LoginForm', () => {
     useUIStore.setState({ user: null, language: 'en' })
   })
 
+  it('user sign-in page does not advertise the admin login (A2)', () => {
+    render(<LoginForm variant="user" />)
+    for (const link of screen.queryAllByRole('link')) {
+      expect(link.getAttribute('href')).not.toMatch(/admin|ops/)
+    }
+    expect(screen.queryByText(/admin/i)).toBeNull()
+  })
+
   it('admin variant has no register tab and calls the admin endpoint', async () => {
     vi.mocked(loginAdminAccount).mockResolvedValue(adminRes)
     render(<LoginForm variant="admin" />)

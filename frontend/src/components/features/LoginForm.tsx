@@ -42,7 +42,6 @@ const COPY = {
     emptyPassword: 'Enter your password.',
     welcome: 'Signed in as',
     created: 'Account created for',
-    toAdmin: 'Admin? Sign in here',
     toUser: 'Not an admin? Use the regular sign in',
   },
   id: {
@@ -62,7 +61,6 @@ const COPY = {
     emptyPassword: 'Masukkan kata sandi.',
     welcome: 'Masuk sebagai',
     created: 'Akun dibuat untuk',
-    toAdmin: 'Admin? Masuk di sini',
     toUser: 'Bukan admin? Pakai halaman masuk biasa',
   },
 } as const
@@ -212,12 +210,14 @@ export function LoginForm({ variant }: { variant: 'user' | 'admin' }) {
         </Button>
       </form>
 
-      <Link
-        href={isAdmin ? '/login' : '/admin/login'}
-        className="mt-6 inline-block text-xs text-[#71717a] underline-offset-4 hover:text-[#f4f4f5] hover:underline"
-      >
-        {isAdmin ? t.toUser : t.toAdmin}
-      </Link>
+      {isAdmin && (
+        <Link
+          href="/login"
+          className="mt-6 inline-block text-xs text-[#71717a] underline-offset-4 hover:text-[#f4f4f5] hover:underline"
+        >
+          {t.toUser}
+        </Link>
+      )}
     </div>
   )
 }

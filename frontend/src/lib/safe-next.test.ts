@@ -16,6 +16,6 @@ describe('safeNextPath', () => {
 
   it('does not bounce back to the login pages', () => {
     expect(safeNextPath('/login', '/')).toBe('/')
-    expect(safeNextPath('/admin/login?next=/x', '/')).toBe('/')
+    expect(safeNextPath('/ops/sign-in?next=/x', '/')).toBe('/')
   })
 })
