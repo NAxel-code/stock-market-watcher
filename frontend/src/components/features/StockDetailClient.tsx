@@ -37,11 +37,13 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   const convertedPriceStr = convertedAmount !== null && isConverted
     ? formatConvertedPrice(convertedAmount, displayCurrency)
     : null
-  const activeCurrency = displayCurrency === 'NATIVE' ? stockCurrency : displayCurrency
+  const wantedCurrency = displayCurrency === 'NATIVE' ? stockCurrency : displayCurrency
+  // S1: without a rate from the API the price stays in its listing currency, labelled as such (never a
+  // native number under another currency's symbol), and the header says the conversion is missing.
+  const fxGap = wantedCurrency !== stockCurrency && convertCurrency(1, stockCurrency, wantedCurrency, fxRates) === null
+  const activeCurrency = fxGap ? stockCurrency : wantedCurrency
   const toDisplay = (amt: number) =>
-    activeCurrency === stockCurrency
-      ? amt
-      : convertCurrency(amt, stockCurrency, activeCurrency, fxRates) ?? amt
+    activeCurrency === stockCurrency ? amt : convertCurrency(amt, stockCurrency, activeCurrency, fxRates) ?? amt
 
   const handleWatchlistToggle = () => {
     if (inWatchlist) {
@@ -157,6 +159,11 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           <div className="text-2xl font-bold text-[#f4f4f5]">
             {formatCurrency(toDisplay(quote.current_price), activeCurrency)}
           </div>
+          {fxGap && (
+            <div className="text-[10px] text-[#71717a] mt-0.5">
+              {isId ? `Kurs ${stockCurrency}/${wantedCurrency} belum terhubung` : `${stockCurrency}/${wantedCurrency} rate not connected`}
+            </div>
+          )}
           <div className="text-[10px] text-[#71717a] mt-1">
             {isId ? 'Tutup sblm' : 'Prev close'} {formatCurrency(toDisplay(quote.previous_close || (quote.current_price - quote.change)), activeCurrency)}
           </div>

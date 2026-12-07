@@ -3,6 +3,7 @@ import type {
   AuthUserProfile,
   CalendarEventsResponse,
   FXRatesResponse,
+  FXSnapshot,
   MacroIntelligenceResponse,
   MarketParamCode,
   MarketStatusResponse,
@@ -224,6 +225,9 @@ export const fetchWatchlistCorrelation = (
 
 export const fetchFXRates = (): Promise<FXRatesResponse> =>
   apiFetch<FXRatesResponse>('/api/v1/market/fx')
+
+/** S1: the one FX snapshot (D4); pairs that are not connected carry a reason and no rate. */
+export const fetchFXSnapshot = (): Promise<FXSnapshot> => apiFetch<FXSnapshot>('/api/v1/fx')
 
 export const fetchDefaultPortfolio = (): Promise<PortfolioHoldingItem[]> =>
   apiFetch<PortfolioHoldingItem[]>('/api/v1/portfolio/default')

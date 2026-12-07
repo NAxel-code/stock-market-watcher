@@ -62,6 +62,24 @@ export interface FXRateItem {
   change_percent: number
 }
 
+/** `/api/v1/fx`: USD legs and the pairs derived from them, each with status and time (D4). */
+export interface FXSnapshot {
+  base: string
+  source: string
+  as_of: string | null
+  pairs: Array<{
+    pair: string
+    from_currency: string
+    to_currency: string
+    rate: number | null
+    change: number | null
+    change_percent: number | null
+    as_of: string | null
+    status: 'ok' | 'not_connected'
+    reason: string | null
+  }>
+}
+
 export interface FXRatesResponse {
   rates: FXRateItem[]
   as_of: string

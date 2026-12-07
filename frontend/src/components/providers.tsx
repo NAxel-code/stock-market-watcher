@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { Toaster } from '@/components/ui/sonner'
 import { ensureClientWorkspaceId } from '@/lib/api'
 import { useUIStore } from '@/stores/useUIStore'
+import { useFXRates } from '@/hooks/useFXRates'
 import { useLiveQuoteStream } from '@/hooks/useLiveQuoteStream'
 
 function LiveStreamCoordinator() {
@@ -20,6 +21,9 @@ function LiveStreamCoordinator() {
     void syncWatchlistWithCloud()
     void syncAlertsWithCloud()
   }, [syncWatchlistWithCloud, syncAlertsWithCloud, refreshUserProfile])
+
+  // S1: FX rates come from the API's snapshot only
+  useFXRates()
 
   // Stream top 12 watchlist tickers globally for real-time ticks & 24/7 alert push notifications
   useLiveQuoteStream(watchlist.slice(0, 12), true)

@@ -14,7 +14,6 @@ import {
 } from '@/lib/api'
 import type { PriceAlert, UserRole } from '@/types/stock'
 import type { DisplayCurrency } from '@/lib/currency'
-import { FALLBACK_FX_RATES } from '@/lib/currency'
 import type { Language } from '@/lib/i18n'
 import { DEFAULT_LAYER, type Layer } from '@/lib/markets'
 
@@ -256,8 +255,9 @@ export const useUIStore = create<UIStore>()(
       closeTour: () => set({ isTourActive: false }),
       displayCurrency: 'NATIVE',
       setDisplayCurrency: (displayCurrency) => set({ displayCurrency }),
-      fxRates: FALLBACK_FX_RATES,
-      setFXRates: (rates) => set((state) => ({ fxRates: { ...state.fxRates, ...rates } })),
+      // S1: the API's latest FX snapshot, replaced whole (a pair that drops out is not kept from an older one)
+      fxRates: {},
+      setFXRates: (fxRates) => set({ fxRates }),
       language: 'en',
       setLanguage: (language) => set({ language }),
       timezoneMode: 'LOCAL',
