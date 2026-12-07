@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 from app.services import market_universe, registry, security_master
 
 STOCK_CURRENCY = {"US": "USD", "SGX": "SGD", "IDX": "IDR"}
+# Listings quoted in another currency than their market's; the registry, not the suffix, says so.
+USD_ON_SGX = {"H78.SI", "J36.SI", "D01.SI"}
 
 
 def test_covers_the_46_names_the_etfs_held_and_london_listings() -> None:
@@ -22,7 +24,8 @@ def test_stocks_list_in_their_market_currency_and_board_lot() -> None:
     for inst in registry.all_instruments():
         if inst.type != "stock":
             continue
-        assert inst.currency == STOCK_CURRENCY[inst.market], inst.ticker
+        expected = "USD" if inst.ticker in USD_ON_SGX else STOCK_CURRENCY[inst.market]
+        assert inst.currency == expected, inst.ticker
         assert inst.lot_size == (1 if inst.market == "US" else 100), inst.ticker
         assert inst.sector, inst.ticker
 
@@ -72,3 +75,8 @@ def test_instruments_endpoints(client: TestClient) -> None:
     assert one.status_code == 200
     assert one.json()["tick_rule"] is None or isinstance(one.json()["tick_rule"], str)
     assert client.get("/api/v1/instruments/NOPE.XX").status_code == 404
+
+
+def test_singapore_universe_covers_the_sti_names() -> None:
+    sgx = [i.ticker for i in registry.all_instruments() if i.type == "stock" and i.market == "SGX"]
+    assert len(sgx) == 30 and len(set(sgx)) == 30

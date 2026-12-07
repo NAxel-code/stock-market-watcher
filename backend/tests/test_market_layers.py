@@ -199,3 +199,9 @@ def test_models_without_fx_keeps_trend_signals_and_marks_portfolio_not_connected
     assert res["trend_signals"]
     assert res["portfolio_status"]["status"] == "not_connected"
     assert res["concentration"] is None and res["stress_tests"] == [] and res["total_value_base"] is None
+
+
+def test_singapore_news_has_more_than_one_source() -> None:
+    """D7: Singapore had a single Google News query; it now has Singapore newsrooms too."""
+    sources = {src for _url, src, _tag in intelligence._NEWS_FEEDS["SGX"]}
+    assert {"The Business Times", "The Straits Times", "CNA"} <= sources

@@ -320,6 +320,11 @@ _NEWS_FEEDS: dict[str, list[tuple[str, str, str]]] = {
     ],
     "SGX": [
         ("https://news.google.com/rss/search?q=(SGX+OR+%22Straits+Times+Index%22+OR+%22MAS+Singapore%22)+stocks&hl=en-SG&gl=SG&ceid=SG:en", "Google News", "MARKETS"),
+        # D7: Singapore newsrooms and per-stock headlines for the largest STI names.
+        ("https://www.businesstimes.com.sg/rss/companies-markets", "The Business Times", "MARKETS"),
+        ("https://www.straitstimes.com/news/business/rss.xml", "The Straits Times", "MARKETS"),
+        ("https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936", "CNA", "MARKETS"),
+        ("https://feeds.finance.yahoo.com/rss/2.0/headline?s=D05.SI,O39.SI,U11.SI,Z74.SI,C38U.SI&region=SG&lang=en-SG", "Yahoo Finance", "MARKETS"),
     ],
     "IDX": [
         ("https://news.google.com/rss/search?q=(IHSG+OR+%22Bursa+Efek+Indonesia%22+OR+%22Bank+Indonesia%22)+saham&hl=id&gl=ID&ceid=ID:id", "Google News", "MARKETS"),
