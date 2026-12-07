@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
   getMarketLocalTime,
-  getSessionWindows,
   getTickerMarket,
   isLayer,
   isLayerPage,
@@ -60,15 +59,6 @@ describe('markets', () => {
     expect(layerFromPathname('/global')).toEqual({ layer: 'global', page: null })
     expect(layerFromPathname('/stocks/BBCA.JK')).toEqual({ layer: null, page: null })
     expect(layerFromPathname('/us/unknown')).toEqual({ layer: 'us', page: null })
-  })
-
-  it('has exchange session windows matching the backend rules', () => {
-    expect(getSessionWindows('US', 1)).toEqual([{ start: 570, end: 960 }])
-    expect(getSessionWindows('SGX', 3)).toEqual([{ start: 540, end: 720 }, { start: 780, end: 1020 }])
-    expect(getSessionWindows('IDX', 2)).toEqual([{ start: 540, end: 720 }, { start: 810, end: 949 }])
-    expect(getSessionWindows('IDX', 5)).toEqual([{ start: 540, end: 690 }, { start: 840, end: 949 }])
-    expect(getSessionWindows('US', 0)).toEqual([])
-    expect(getSessionWindows('IDX', 6)).toEqual([])
   })
 
   it('converts a UTC instant to the market local weekday and minutes', () => {

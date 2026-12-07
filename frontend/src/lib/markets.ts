@@ -126,26 +126,7 @@ export function layerFromPathname(pathname: string): { layer: Layer | null; page
   return { layer: first, page: isLayerPage(second) ? second : null }
 }
 
-// ---------------------------------------------------------------------------
-// Exchange sessions (mirror backend/app/services/idx_rules.py)
-// ---------------------------------------------------------------------------
-
-/** Minutes from local midnight. */
-export interface SessionWindow {
-  start: number
-  end: number
-}
-
-const hm = (h: number, m = 0) => h * 60 + m
-
-/** Regular trading windows for a local weekday (0 = Sunday). Holidays are not modelled here. */
-export function getSessionWindows(market: Market, weekday: number): SessionWindow[] {
-  if (weekday === 0 || weekday === 6) return []
-  if (market === 'US') return [{ start: hm(9, 30), end: hm(16) }]
-  if (market === 'SGX') return [{ start: hm(9), end: hm(12) }, { start: hm(13), end: hm(17) }]
-  if (weekday === 5) return [{ start: hm(9), end: hm(11, 30) }, { start: hm(14), end: hm(15, 49) }]
-  return [{ start: hm(9), end: hm(12) }, { start: hm(13, 30), end: hm(15, 49) }]
-}
+// Exchange sessions and holidays come from the API (/api/v1/markets, see lib/sessions.ts): S2.
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -164,8 +145,3 @@ export function getMarketLocalTime(market: Market, now: Date): { weekday: number
   }
 }
 
-/** Whether the regular session is running right now (local clock only; holidays ignored). */
-export function isWithinSession(market: Market, now: Date): boolean {
-  const { weekday, minutes } = getMarketLocalTime(market, now)
-  return getSessionWindows(market, weekday).some((w) => minutes >= w.start && minutes < w.end)
-}

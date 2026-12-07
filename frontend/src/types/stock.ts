@@ -80,6 +80,27 @@ export interface FXSnapshot {
   }>
 }
 
+/** `/api/v1/markets`: one exchange's day (S2). Times are absolute (SGT ISO) and local "HH:MM". */
+export interface TradingDay {
+  date: string
+  is_trading_day: boolean
+  holiday: string | null
+  early_close: boolean
+  sessions: Array<{ name: string; start_local: string; end_local: string; start_sgt: string; end_sgt: string }>
+}
+
+export interface MarketProfile {
+  code: 'US' | 'SGX' | 'IDX' | 'LSE'
+  name: string
+  timezone: string
+  today: TradingDay
+  next_7_days: TradingDay[]
+}
+
+export interface MarketProfilesResponse {
+  markets: MarketProfile[]
+}
+
 export interface FXRatesResponse {
   rates: FXRateItem[]
   as_of: string
