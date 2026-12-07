@@ -3,14 +3,36 @@
 import React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw, AlertTriangle } from 'lucide-react'
-import { useUIStore } from '@/stores/useUIStore'
+import { selectIsAdmin, useUIStore } from '@/stores/useUIStore'
 import { fetchModelsOverview } from '@/lib/api'
 import { formatCurrency } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { layerApiParam, type Layer } from '@/lib/markets'
-import { layerEyebrow } from '@/components/layers/shared'
+import { LayerHeader, Panel, layerEyebrow } from '@/components/layers/shared'
 
+/** A1: trend signals and portfolio totals are Group-only (admin role until Group membership exists). */
 export function ModelsPage({ layer }: { layer: Layer }) {
+  const isAdmin = useUIStore(selectIsAdmin)
+  const language = useUIStore((s) => s.language)
+  if (!isAdmin) {
+    const isId = language === 'id'
+    return (
+      <div className="space-y-5 pb-16">
+        <LayerHeader layer={layer} title={isId ? 'Model dan risiko' : 'Models and risk'} />
+        <Panel>
+          <p className="py-8 text-center text-sm text-[#71717a]">
+            {isId
+              ? 'Sinyal tren dan stress test hanya untuk Group. Masuk dengan akun Group untuk melihatnya.'
+              : 'Trend signals and stress tests are restricted to the Group. Sign in with a Group account to see them.'}
+          </p>
+        </Panel>
+      </div>
+    )
+  }
+  return <ModelsContent layer={layer} />
+}
+
+function ModelsContent({ layer }: { layer: Layer }) {
   const { displayCurrency, language } = useUIStore()
   const baseCurrency = displayCurrency === 'NATIVE' ? 'USD' : displayCurrency
 

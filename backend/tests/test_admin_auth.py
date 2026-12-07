@@ -151,3 +151,18 @@ def test_demoted_admin_loses_desk_access(client: TestClient, isolated_store) -> 
     isolated_store.set_user_role(admin["id"], "user")
     res = client.get("/api/v1/stocks/AAPL/desk", headers={"Authorization": f"Bearer {token}"})
     assert res.status_code == 403
+
+
+def test_models_requires_admin(client, isolated_store) -> None:
+    """A1: trend signals and portfolio totals are not served to the public."""
+    _seed_admin(isolated_store)
+    user_token = _register_user(client)
+    admin_token = _admin_token(client)
+
+    assert client.get("/api/v1/market/models").status_code == 401
+    assert client.get("/api/v1/market/models", headers={"Authorization": f"Bearer {user_token}"}).status_code == 403
+
+    with patch("app.services.intelligence.get_live_models_overview", return_value={"base_currency": "USD"}):
+        res = client.get("/api/v1/market/models", headers={"Authorization": f"Bearer {admin_token}"})
+    assert res.status_code == 200
+    assert "private" in res.headers.get("cache-control", "")
