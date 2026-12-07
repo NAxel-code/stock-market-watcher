@@ -49,3 +49,10 @@ def test_no_history_means_no_seven_day_figure() -> None:
     with patch("yfinance.Ticker", return_value=_ticker(38.2, 38.0, pd.DataFrame())):
         q = yf_service.get_quote("D05.SI")
     assert q.sparkline_7d == [] and q.change_7d_percent is None
+
+
+@pytest.mark.parametrize("ticker,price,tick", [("D05.SI", 38.2, 0.01), ("D05.SI", 0.5, 0.005), ("AAPL", 200.0, None)])
+def test_tick_size_comes_from_the_registry_rule(ticker: str, price: float, tick: float | None) -> None:
+    with patch("yfinance.Ticker", return_value=_ticker(price, price, pd.DataFrame())):
+        q = yf_service.get_quote(ticker)
+    assert q.tick_size == tick

@@ -24,6 +24,7 @@ from app.models.schemas import (
     StockSearchResult,
     TopMover,
 )
+from app.services import registry
 from app.services.idx_rules import (
     calculate_idx_auto_rejection,
     get_market_session_status,
@@ -236,7 +237,7 @@ def _enrich_quote_metadata(data: dict[str, Any], ticker: str) -> None:
         data["lot_size"] = 100
         data["ara_price"] = None
         data["arb_price"] = None
-        data["tick_size"] = None
+        data["tick_size"] = registry.tick_size(ticker, current_price) if current_price else None  # B2
         if not data.get("currency") or data["currency"] == "USD":
             data["currency"] = "SGD"
     else:
@@ -244,7 +245,7 @@ def _enrich_quote_metadata(data: dict[str, Any], ticker: str) -> None:
         data["lot_size"] = 1
         data["ara_price"] = None
         data["arb_price"] = None
-        data["tick_size"] = None
+        data["tick_size"] = registry.tick_size(ticker, current_price) if current_price else None  # B2
 
     # CoinGecko Distance from 52W High / Low (Percentage)
     if high_52 and high_52 > 0 and current_price is not None:

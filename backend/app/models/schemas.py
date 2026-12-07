@@ -22,7 +22,7 @@ class StockQuoteResponse(BaseModel):
     is_idx: bool = False
     ara_price: float | None = None
     arb_price: float | None = None
-    tick_size: int | None = None
+    tick_size: float | None = None  # B2: registry tick rule (SGX ticks are below 1)
     lot_size: int = 100
     fifty_two_week_position: float | None = None
     # CoinGecko Enhancements
