@@ -419,7 +419,10 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
 
 
 def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
-    """Fetch live upcoming earnings and ex-dividend dates from yfinance."""
+    """Upcoming earnings and ex-dividend dates from Yahoo (B3).
+
+    Yahoo does not say whether the company has confirmed a date, so every Yahoo date is EST.; past dates drop out.
+    """
     events: list[dict[str, Any]] = []
     today = datetime.now(ZoneInfo("Asia/Singapore")).date()
     market = "IDX" if sym.endswith(".JK") else ("SGX" if sym.endswith(".SI") else "US")
@@ -436,18 +439,19 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
             ev_date = d.date() if isinstance(d, datetime) else d
             if isinstance(ev_date, date):
                 delta = (ev_date - today).days
-                if delta >= -7:
+                if delta >= 0:
                     eps_avg = cal.get("Earnings Average")
                     eps_str = f" (Est. EPS {eps_avg:.2f})" if isinstance(eps_avg, (int, float)) else ""
                     events.append({
                         "date_iso": ev_date.isoformat(),
+                        "datetime_iso": None,  # Yahoo gives a day, not a time
                         "date_label": ev_date.strftime("%a %d %b").upper(),
                         "days_away": delta,
                         "market": market,
                         "type": "EARNINGS",
                         "ticker": sym,
                         "event": f"{sym} Earnings Release{eps_str}",
-                        "status": "CONFIRMED" if len(e_dates) == 1 else "EST.",
+                        "status": "EST.",
                     })
 
         # Ex-Dividend Date
@@ -456,16 +460,17 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
             ex_d = ex_d.date()
         if isinstance(ex_d, date):
             delta = (ex_d - today).days
-            if delta >= -3:
+            if delta >= 0:
                 events.append({
                     "date_iso": ex_d.isoformat(),
+                    "datetime_iso": None,
                     "date_label": ex_d.strftime("%a %d %b").upper(),
                     "days_away": delta,
                     "market": market,
                     "type": "DIVIDEND",
                     "ticker": sym,
                     "event": f"{sym} Ex-Dividend Date",
-                    "status": "CONFIRMED",
+                    "status": "EST.",
                 })
     except Exception as exc:
         logger.debug("Calendar fetch failed for %s: %s", sym, exc)
@@ -502,7 +507,7 @@ def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     events.sort(key=lambda e: e["date_iso"])
 
     data = {
-        "as_of": now_sgt.strftime("%a %d %b %Y · %H:%M SGT").upper(),
+        "as_of": now_sgt.isoformat(),
         "quarter_tracker": {
             "quarter_label": f"Q{q_num} {today.year}",
             "day_of_quarter": day_of_q,

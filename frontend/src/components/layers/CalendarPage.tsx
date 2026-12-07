@@ -35,7 +35,7 @@ export function CalendarPage({ layer }: { layer: Layer }) {
       <div className="border-b border-[#222226] pb-3 flex items-end justify-between gap-3">
         <div>
           <div className="text-[10px] uppercase font-mono tracking-widest text-[#71717a]">
-            {layerEyebrow(layer, language)} · {data?.as_of || 'SGT'}
+            {layerEyebrow(layer, language)} · {data?.as_of ? sgtStamp(data.as_of) : 'SGT'}
           </div>
           <h1 className="text-xl font-bold tracking-tight text-[#f4f4f5] mt-1">
             {isId ? 'Kalender Pasar Live' : 'Live Market Calendar'}
@@ -163,4 +163,20 @@ export function CalendarPage({ layer }: { layer: Layer }) {
       </div>
     </div>
   )
+}
+
+/** The API sends ISO times (B3); shown here in Singapore time. */
+function sgtStamp(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return `${d.toLocaleString('en-GB', {
+    timeZone: 'Asia/Singapore',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).toUpperCase()} SGT`
 }
