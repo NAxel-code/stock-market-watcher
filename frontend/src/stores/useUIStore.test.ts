@@ -108,3 +108,14 @@ describe('useUIStore zustand store', () => {
     expect(useUIStore.getState().fxRates['USD/SGD']).toBe(1.348)
   })
 })
+
+describe('S6: role comes from /auth/me, not browser storage', () => {
+  it('does not write the role to browser storage', () => {
+    const partialize = useUIStore.persist.getOptions().partialize!
+    const saved = partialize({ ...useUIStore.getState(), user: { id: 'a1', email: 'a@x.test', role: 'admin' } }) as {
+      user: { role?: string } | null
+    }
+    expect(saved.user).not.toBeNull()
+    expect(saved.user?.role).toBeUndefined()
+  })
+})

@@ -96,9 +96,10 @@ export const useUIStore = create<UIStore>()(
             // Ignore storage errors
           }
         }
-        set({ user })
+        // S6: the role is never taken from the caller; only /auth/me sets it (refreshUserProfile)
+        set({ user: user ? { ...user, role: undefined } : null })
         if (user && token) {
-          await Promise.all([get().syncWatchlistWithCloud(), get().syncAlertsWithCloud()])
+          await Promise.all([get().refreshUserProfile(), get().syncWatchlistWithCloud(), get().syncAlertsWithCloud()])
         }
       },
       refreshUserProfile: async () => {
@@ -267,7 +268,8 @@ export const useUIStore = create<UIStore>()(
     {
       name: 'stockpulse-ui-store',
       partialize: (state) => ({
-        user: state.user,
+        // S6: the role is not kept in browser storage; it is read from /auth/me on every load
+        user: state.user ? { ...state.user, role: undefined } : null,
         watchlist: state.watchlist,
         watchlistSeeded: state.watchlistSeeded,
         alerts: state.alerts,
@@ -282,5 +284,5 @@ export const useUIStore = create<UIStore>()(
   )
 )
 
-/** True only when the signed-in account's role is admin (missing role → not admin). */
+/** True only when /auth/me said this account is admin in this page load (missing role → not admin). */
 export const selectIsAdmin = (state: { user: UserProfile | null }): boolean => state.user?.role === 'admin'

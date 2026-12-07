@@ -123,7 +123,6 @@ export function LoginForm({ variant }: { variant: 'user' | 'admin' }) {
         id: res.user.id,
         email: res.user.email,
         display_name: res.user.display_name,
-        role: res.user.role ?? 'user',
       })
       toast.success(`${isRegister ? t.created : t.welcome} ${res.user.email}`)
       router.push(safeNextPath(searchParams.get('next'), '/'))
