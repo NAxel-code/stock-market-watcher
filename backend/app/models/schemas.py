@@ -564,6 +564,35 @@ class LayerStockRow(BaseModel):
     fifty_two_week_position: float | None = None
 
 
+class CalendarEvent(BaseModel):
+    date_iso: str
+    datetime_iso: str | None = None
+    date_label: str
+    days_away: int
+    market: Literal["US", "SGX", "IDX"]
+    type: Literal["EARNINGS", "DIVIDEND", "MACRO", "HOLIDAY"]
+    ticker: str | None = None
+    event: str
+    status: Literal["CONFIRMED", "EST."]
+    source: str  # every event names where it came from
+    source_url: str | None = None
+
+
+class QuarterTracker(BaseModel):
+    quarter_label: str
+    day_of_quarter: int
+    total_days: int
+    days_left: int
+    progress_pct: int
+
+
+class CalendarEventsResponse(BaseModel):
+    as_of: str
+    market: Literal["GLOBAL", "US", "SGX", "IDX"]
+    quarter_tracker: QuarterTracker
+    events: list[CalendarEvent]
+
+
 class MoversResponse(BaseModel):
     market: Literal["GLOBAL", "US", "SGX", "IDX"]
     as_of: str

@@ -160,7 +160,7 @@ def test_calendar_market_scoping() -> None:
     intelligence._calendar_cache.clear()
     seen: list[str] = []
 
-    def fake_cal(sym: str):
+    def fake_cal(sym: str, market: str):
         seen.append(sym)
         return []
 

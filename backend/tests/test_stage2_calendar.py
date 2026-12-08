@@ -17,14 +17,14 @@ def _cal(earnings: list[date], ex_div: date | None) -> MagicMock:
 
 def test_yahoo_dates_are_estimates() -> None:
     with patch("app.services.intelligence.yf.Ticker", return_value=_cal([TODAY + timedelta(days=20)], TODAY + timedelta(days=5))):
-        events = intelligence._fetch_ticker_calendar("D05.SI")
+        events = intelligence._fetch_ticker_calendar("D05.SI", "SGX")
     assert [e["type"] for e in events] == ["EARNINGS", "DIVIDEND"]
     assert all(e["status"] == "EST." for e in events)
 
 
 def test_past_events_are_dropped() -> None:
     with patch("app.services.intelligence.yf.Ticker", return_value=_cal([TODAY - timedelta(days=2)], TODAY - timedelta(days=1))):
-        assert intelligence._fetch_ticker_calendar("D05.SI") == []
+        assert intelligence._fetch_ticker_calendar("D05.SI", "SGX") == []
 
 
 def test_feed_time_is_iso() -> None:

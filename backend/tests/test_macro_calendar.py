@@ -38,4 +38,4 @@ def test_calendar_feed_includes_macro_events_for_the_market() -> None:
         idx = intelligence.get_live_calendar_events(market="IDX")
     intelligence._calendar_cache.clear()
     assert macro.call_args.args[0] == ("IDX",)
-    assert [e["event"] for e in idx["events"]] == ["Bank Indonesia RDG decision (BI-Rate)"]
+    assert [e["event"] for e in idx["events"] if e["type"] == "MACRO"] == ["Bank Indonesia RDG decision (BI-Rate)"]
