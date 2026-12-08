@@ -4,8 +4,11 @@ from app.core.security import require_admin
 from app.models.schemas import (
     AnalysisDeskResponse,
     BacktestResponse,
+    StockFilingsResponse,
     StockHistoryResponse,
+    StockNewsResponse,
     StockQuoteResponse,
+    StockResultsResponse,
     StockSearchResult,
 )
 from app.services import company_data
@@ -79,21 +82,21 @@ def get_technical_desk_backtest(
     )
 
 
-@router.get("/{ticker}/results")
+@router.get("/{ticker}/results", response_model=StockResultsResponse)
 def get_results(ticker: str, response: Response) -> dict:
-    """Last four quarters (revenue, net income, diluted EPS) and the next earnings date, with source (D1)."""
+    """Last four quarters (revenue, net income, diluted EPS) and the next earnings and ex-dividend dates (D1)."""
     response.headers["Cache-Control"] = "public, max-age=3600"
     return company_data.results(ticker)
 
 
-@router.get("/{ticker}/news")
+@router.get("/{ticker}/news", response_model=StockNewsResponse)
 def get_stock_news(ticker: str, response: Response) -> dict:
     """Headlines for this ticker only, with source (D1)."""
     response.headers["Cache-Control"] = "public, max-age=300"
     return company_data.news(ticker)
 
 
-@router.get("/{ticker}/filings")
+@router.get("/{ticker}/filings", response_model=StockFilingsResponse)
 def get_filings(ticker: str, response: Response) -> dict:
     """Regulatory filings: SEC EDGAR for US listings; SGX/IDX not connected yet (D1)."""
     response.headers["Cache-Control"] = "public, max-age=3600"

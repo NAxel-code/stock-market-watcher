@@ -177,6 +177,47 @@ export interface PriceAlert {
 }
 
 export type Period = '1d' | '1w' | '1m' | '3m' | '1y'
+
+/** P1: per-stock company data from the API (D1); `not_connected` carries the reason instead of borrowed data. */
+interface CompanyDataAnswer<T> {
+  ticker: string
+  status: 'ok' | 'not_connected'
+  source: string
+  as_of: string
+  reason?: string | null
+  items: T[]
+}
+
+export interface CompanyQuarter {
+  period_end: string
+  revenue?: number | null
+  net_income?: number | null
+  eps_diluted?: number | null
+}
+
+export interface StockResults extends CompanyDataAnswer<CompanyQuarter> {
+  /** Reporting currency of the statement; null when the source gives none. */
+  currency?: string | null
+  next_earnings?: string | null
+  next_ex_dividend?: string | null
+}
+
+export interface StockNewsItem {
+  title: string
+  link: string
+  source: string
+  published_display?: string | null
+}
+
+export type StockNews = CompanyDataAnswer<StockNewsItem>
+
+export interface StockFiling {
+  form: string
+  filed: string
+  url: string
+}
+
+export type StockFilings = CompanyDataAnswer<StockFiling>
 export type ChartType = 'area' | 'candle' | 'bar' | 'var'
 
 // --- Stock Desk Institutional Technical Analysis Types ---

@@ -47,4 +47,10 @@ export const contract = {
   backtest: covers<Ui.BacktestResponse, Api.BacktestResponse>(true),
   desk: covers<Ui.StockDeskResponse, Api.AnalysisDeskResponse>(true),
   correlation: covers<Ui.WatchlistCorrelationResponse, Api.WatchlistCorrelationResponse>(true),
+  quarter: covers<Ui.CompanyQuarter, Api.CompanyQuarter>(true),
+  results: covers<Ui.StockResults, Api.StockResultsResponse>(true),
+  newsItem: covers<Ui.StockNewsItem, Api.StockNewsItem>(true),
+  news: covers<Ui.StockNews, Api.StockNewsResponse>(true),
+  filing: covers<Ui.StockFiling, Api.StockFiling>(true),
+  filings: covers<Ui.StockFilings, Api.StockFilingsResponse>(true),
 }

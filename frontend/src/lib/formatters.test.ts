@@ -3,7 +3,9 @@ import {
   bareTicker,
   formatConvertedPrice,
   formatCurrency,
+  formatDay,
   formatEventTitle,
+  formatStatementAmount,
   formatNumber,
   formatIndexPoints,
   getStockCurrency,
@@ -141,5 +143,21 @@ describe('formatters utility', () => {
     expect(stepIdxPrice(4990, 1)).toBe(5000)
     expect(stepIdxPrice(5000, 1)).toBe(5025)
     expect(stepIdxPrice(5000, -1)).toBe(4990)
+  })
+})
+
+describe('P1 statement figures and days', () => {
+  it('formats statement amounts in their reporting currency, signed, with no guessed symbol', () => {
+    expect(formatStatementAmount(2.6e13, 'IDR')).toBe('Rp 26.00 T')
+    expect(formatStatementAmount(5.84e9, 'SGD')).toBe('S$5.84B')
+    expect(formatStatementAmount(-1.2e9, 'USD')).toBe('-$1.20B')
+    expect(formatStatementAmount(3.4e9, 'EUR')).toBe('3.4B EUR')
+    expect(formatStatementAmount(3.4e9, null)).toBe('3.4B')
+    expect(formatStatementAmount(null, 'USD')).toBe('—')
+  })
+
+  it('reads an ISO day as a calendar day', () => {
+    expect(formatDay('2027-02-10')).toBe('10 Feb 2027')
+    expect(formatDay('not a date')).toBe('not a date')
   })
 })

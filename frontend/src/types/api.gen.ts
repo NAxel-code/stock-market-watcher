@@ -86,6 +86,13 @@ export interface BacktestTradeRecord {
   exit_reason: string
 }
 
+export interface CompanyQuarter {
+  period_end: string
+  revenue?: number | null
+  net_income?: number | null
+  eps_diluted?: number | null
+}
+
 export interface FXRateItem {
   pair: string
   from_currency: string
@@ -395,10 +402,43 @@ export interface StageInfo {
   description: string
 }
 
+export interface StockFiling {
+  form: string
+  filed: string
+  period?: string | null
+  url: string
+}
+
+export interface StockFilingsResponse {
+  ticker: string
+  status: "ok" | "not_connected"
+  source: string
+  as_of: string
+  reason?: string | null
+  items: StockFiling[]
+}
+
 export interface StockHistoryResponse {
   ticker: string
   period: string
   data: HistoryPoint[]
+}
+
+export interface StockNewsItem {
+  title: string
+  link: string
+  source: string
+  published_at?: string | null
+  published_display?: string | null
+}
+
+export interface StockNewsResponse {
+  ticker: string
+  status: "ok" | "not_connected"
+  source: string
+  as_of: string
+  reason?: string | null
+  items: StockNewsItem[]
 }
 
 export interface StockQuoteResponse {
@@ -432,6 +472,18 @@ export interface StockQuoteResponse {
   as_of?: string | null
   feed_type?: "live" | "delayed" | "close" | null
   delay_minutes?: number | null
+}
+
+export interface StockResultsResponse {
+  ticker: string
+  status: "ok" | "not_connected"
+  source: string
+  as_of: string
+  reason?: string | null
+  items: CompanyQuarter[]
+  currency?: string | null
+  next_earnings?: string | null
+  next_ex_dividend?: string | null
 }
 
 export interface StockSearchResult {

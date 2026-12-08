@@ -9,10 +9,10 @@ import { FiftyTwoWeekRangeBar } from '@/components/features/FiftyTwoWeekRangeBar
 import { PriceAlertDialog } from '@/components/features/PriceAlertDialog'
 import { MultiHorizonReturns } from '@/components/features/MultiHorizonReturns'
 import { AnalysisDeskTab } from '@/components/features/AnalysisDeskTab'
+import { CompanyDataBlocks, NextEarningsCard } from '@/components/features/CompanyData'
 import { Button } from '@/components/ui/button'
-import { formatConvertedPrice, formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
+import { formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
 import { useListingOf } from '@/lib/instruments'
-import { convertCurrency } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { TrendingUp, TrendingDown, Plus, Minus, ShieldAlert, Compass, BarChart2 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -25,28 +25,14 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   const activeTab = isAdmin ? selectedTab ?? 'desk' : 'chart'
   const { data: quote, isLoading, error } = useStockData(ticker)
   const { data: history1y } = useStockHistory(ticker, '1y')
-  const { watchlist, isInWatchlist, addToWatchlist, removeFromWatchlist, displayCurrency, fxRates, language } = useUIStore()
+  const { watchlist, isInWatchlist, addToWatchlist, removeFromWatchlist, language } = useUIStore()
   const isId = language === 'id'
   const inWatchlist = isInWatchlist(ticker)
   // S3: listing market from the registry; currency from the quote itself
   const listing = useListingOf()(ticker)
   const isIdx = listing?.market === 'IDX'
+  // P3: a stock page is in its listing currency only; the totals currency is for portfolio totals, not prices.
   const stockCurrency = quote ? quote.currency.toUpperCase() : listing?.currency ?? ''
-
-  const isConverted = displayCurrency !== 'NATIVE' && displayCurrency !== stockCurrency
-  const convertedAmount = isConverted && quote
-    ? convertCurrency(quote.current_price, stockCurrency, displayCurrency, fxRates)
-    : null
-  const convertedPriceStr = convertedAmount !== null && isConverted
-    ? formatConvertedPrice(convertedAmount, displayCurrency)
-    : null
-  const wantedCurrency = displayCurrency === 'NATIVE' ? stockCurrency : displayCurrency
-  // S1: without a rate from the API the price stays in its listing currency, labelled as such (never a
-  // native number under another currency's symbol), and the header says the conversion is missing.
-  const fxGap = wantedCurrency !== stockCurrency && convertCurrency(1, stockCurrency, wantedCurrency, fxRates) === null
-  const activeCurrency = fxGap ? stockCurrency : wantedCurrency
-  const toDisplay = (amt: number) =>
-    activeCurrency === stockCurrency ? amt : convertCurrency(amt, stockCurrency, activeCurrency, fxRates) ?? amt
 
   const handleWatchlistToggle = () => {
     if (inWatchlist) {
@@ -82,13 +68,6 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   }
 
   const isPositive = quote.change_percent >= 0
-
-  const stats = [
-    { label: 'Market Cap', value: formatMarketCap(quote.market_cap, stockCurrency) },
-    { label: 'Volume', value: quote.volume ? formatVolume(quote.volume) : 'N/A' },
-    { label: '52W High', value: quote.fifty_two_week_high ? formatCurrency(quote.fifty_two_week_high, stockCurrency) : 'N/A' },
-    { label: '52W Low', value: quote.fifty_two_week_low ? formatCurrency(quote.fifty_two_week_low, stockCurrency) : 'N/A' },
-  ]
 
   return (
     <div className="space-y-4 font-mono text-[#f4f4f5]">
@@ -151,62 +130,6 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
         </div>
       </div>
 
-      {/* 4 Summary Stats Cards from Page 4 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
-          <div className="flex items-center justify-between text-xs mb-1">
-            <span className="text-[#71717a] text-[10px] font-semibold">{isId ? 'TERAKHIR' : 'LAST'}</span>
-            <span className={cn('text-[10px] font-bold px-1.5 py-0.2 rounded', isPositive ? 'text-emerald-400' : 'text-red-400')}>
-              {isPositive ? '↗ ' : '↘ '}{formatPercent(quote.change_percent)}
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-[#f4f4f5]">
-            {formatCurrency(toDisplay(quote.current_price), activeCurrency)}
-          </div>
-          {fxGap && (
-            <div className="text-[10px] text-[#71717a] mt-0.5">
-              {isId ? `Kurs ${stockCurrency}/${wantedCurrency} belum terhubung` : `${stockCurrency}/${wantedCurrency} rate not connected`}
-            </div>
-          )}
-          <div className="text-[10px] text-[#71717a] mt-1">
-            {isId ? 'Tutup sblm' : 'Prev close'} {formatCurrency(toDisplay(quote.previous_close || (quote.current_price - quote.change)), activeCurrency)}
-          </div>
-        </div>
-
-        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
-          <div className="text-[#71717a] text-[10px] font-semibold mb-1">{isId ? 'DARI PUNCAK 52M' : 'FROM 52W HIGH'}</div>
-          <div className="text-2xl font-bold text-red-400">
-            {quote.distance_from_52w_high !== undefined && quote.distance_from_52w_high !== null ? `${quote.distance_from_52w_high}%` : '—'}
-          </div>
-          <div className="text-[10px] text-[#71717a] mt-1">
-            52W{' '}
-            {quote.fifty_two_week_low && quote.fifty_two_week_high
-              ? `${formatCurrency(toDisplay(quote.fifty_two_week_low), activeCurrency)} – ${formatCurrency(toDisplay(quote.fifty_two_week_high), activeCurrency)}`
-              : '—'}
-          </div>
-        </div>
-
-        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
-          <div className="text-[#71717a] text-[10px] font-semibold mb-1">{isId ? 'KAPITALISASI PASAR' : 'MARKET CAP'}</div>
-          <div className="text-2xl font-bold text-[#f4f4f5]">
-            {formatMarketCap(quote.market_cap ? toDisplay(quote.market_cap) : undefined, activeCurrency)}
-          </div>
-          <div className="text-[10px] text-[#71717a] mt-1">
-            Volume {quote.volume ? formatVolume(quote.volume) : '—'}
-          </div>
-        </div>
-
-        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
-          <div className="flex items-center justify-between text-xs mb-1">
-            <span className="text-[#71717a] text-[10px] font-semibold">{isId ? 'LABA BERIKUTNYA' : 'NEXT EARNINGS'}</span>
-          </div>
-          <div className="text-2xl font-bold text-[#52525b]">—</div>
-          <div className="text-[10px] text-[#71717a] mt-1">
-            {isId ? 'Belum terhubung' : 'Not connected yet'}
-          </div>
-        </div>
-      </div>
-
       {/* Price & Auto Rejection Bands */}
       <div className="flex flex-wrap items-baseline justify-between gap-4">
         <div>
@@ -214,11 +137,6 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
             <div className="text-4xl font-bold font-mono tabular-nums tracking-tight text-[#f4f4f5]">
               {formatCurrency(quote.current_price, stockCurrency)}
             </div>
-            {convertedPriceStr && (
-              <span className="text-base font-mono font-medium text-[#a1a1aa] tracking-tight bg-[#141418] px-2.5 py-0.5 rounded border border-[#222226]">
-                {convertedPriceStr}
-              </span>
-            )}
             <span
               className="text-[10px] font-bold px-2 py-0.5 rounded border border-[#27272a] bg-[#141418] text-[#a1a1aa] font-mono tracking-wider uppercase"
               title={`Currency: ${stockCurrency}`}
@@ -244,14 +162,10 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
             <span className="text-xs font-normal text-[#71717a]">({isPositive ? '+' : ''}{formatCurrency(quote.change, stockCurrency)})</span>
           </div>
           <div className="flex items-center gap-3 mt-1.5">
-            {quote.distance_from_52w_high !== undefined && quote.distance_from_52w_high !== null && (
-              <span className="text-[11px] text-[#71717a] font-mono">
-                From 52W High:{' '}
-                <span className={quote.distance_from_52w_high < 0 ? 'text-red-400 font-mono font-semibold tabular-nums' : 'text-emerald-400 font-mono font-semibold tabular-nums'}>
-                  {quote.distance_from_52w_high > 0 ? `+${quote.distance_from_52w_high}%` : `${quote.distance_from_52w_high}%`}
-                </span>
-              </span>
-            )}
+            <span className="text-[11px] text-[#71717a] font-mono">
+              {isId ? 'Tutup sblm' : 'Prev close'}{' '}
+              <span className="text-[#a1a1aa] tabular-nums">{formatCurrency(quote.previous_close || (quote.current_price - quote.change), stockCurrency)}</span>
+            </span>
             {quote.is_stale && (
               <div className="text-[10px] text-amber-400 font-mono flex items-center gap-1 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
                 ⚠ Delayed feed
@@ -285,6 +199,34 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
             </div>
           </div>
         )}
+      </div>
+
+      {/* P8: each figure once. The price lives in the block above; these cards add what it doesn't show. */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
+          <div className="text-[#71717a] text-[10px] font-semibold mb-1">{isId ? 'DARI PUNCAK 52M' : 'FROM 52W HIGH'}</div>
+          <div className="text-2xl font-bold text-red-400">
+            {quote.distance_from_52w_high !== undefined && quote.distance_from_52w_high !== null ? `${quote.distance_from_52w_high}%` : '—'}
+          </div>
+          <div className="text-[10px] text-[#71717a] mt-1">
+            52W{' '}
+            {quote.fifty_two_week_low && quote.fifty_two_week_high
+              ? `${formatCurrency(quote.fifty_two_week_low, stockCurrency)} – ${formatCurrency(quote.fifty_two_week_high, stockCurrency)}`
+              : '—'}
+          </div>
+        </div>
+
+        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
+          <div className="text-[#71717a] text-[10px] font-semibold mb-1">{isId ? 'KAPITALISASI PASAR' : 'MARKET CAP'}</div>
+          <div className="text-2xl font-bold text-[#f4f4f5]">
+            {formatMarketCap(quote.market_cap, stockCurrency)}
+          </div>
+          <div className="text-[10px] text-[#71717a] mt-1">
+            Volume {quote.volume ? formatVolume(quote.volume) : '—'}
+          </div>
+        </div>
+
+        <NextEarningsCard ticker={quote.ticker} isId={isId} />
       </div>
 
       {/* Navigation Tabs */}
@@ -351,54 +293,11 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
               previousClose={quote.previous_close}
             />
           </div>
-
-          {/* Stats Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-            {stats.map((stat) => (
-              <div key={stat.label} className="rounded-md border border-[#222226] bg-[#0f0f12] p-3.5">
-                <div className="text-[11px] font-mono text-[#71717a] uppercase mb-1">{stat.label}</div>
-                <div className="font-mono font-bold tabular-nums text-sm text-[#f4f4f5]">{stat.value}</div>
-              </div>
-            ))}
-          </div>
         </div>
       )}
 
-
-      {/* Company data has no source yet (P1): shown as not connected, never typed in. */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 font-mono">
-        {/* Column 1: Key Stats */}
-        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-2 text-xs">
-          <div className="pb-1.5 border-b border-[#222226]">
-            <div className="text-[10px] uppercase text-[#71717a]">KEY STATS</div>
-            <h3 className="font-bold text-[#f4f4f5]">Stats</h3>
-          </div>
-          <div className="flex justify-between py-1 border-b border-[#222226]/70">
-            <span className="text-[#a1a1aa]">52-week high</span>
-            <span className="text-[#f4f4f5] font-medium">{quote.fifty_two_week_high ? formatCurrency(quote.fifty_two_week_high, stockCurrency) : '—'}</span>
-          </div>
-          <div className="flex justify-between py-1 border-b border-[#222226]/70">
-            <span className="text-[#a1a1aa]">52-week low</span>
-            <span className="text-[#f4f4f5] font-medium">{quote.fifty_two_week_low ? formatCurrency(quote.fifty_two_week_low, stockCurrency) : '—'}</span>
-          </div>
-          <div className="flex justify-between py-1">
-            <span className="text-[#a1a1aa]">Beta (5Y monthly)</span>
-            <span className="text-[#71717a]">—</span>
-          </div>
-        </div>
-
-        <div className="lg:col-span-2 bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-2 text-xs">
-          <div className="pb-1.5 border-b border-[#222226]">
-            <div className="text-[10px] uppercase text-[#71717a]">{isId ? 'DATA PERUSAHAAN' : 'COMPANY DATA'}</div>
-            <h3 className="font-bold text-[#f4f4f5]">{isId ? 'Belum terhubung' : 'Not connected yet'}</h3>
-          </div>
-          <p className="text-[#a1a1aa] leading-relaxed">
-            {isId
-              ? 'Laporan keuangan, panduan, dividen, filing, berita per saham, dan jadwal laba berikutnya untuk saham ini belum punya sumber data. Bagian ini tampil lagi setelah sumbernya terhubung.'
-              : "Results, guidance, dividend, filings, per-stock news and the next earnings date don't have a data source for this stock yet. They come back once a source is connected."}
-          </p>
-        </div>
-      </div>
+      {/* P1: company blocks wired to their own sources; a block without one says why */}
+      <CompanyDataBlocks ticker={quote.ticker} isId={isId} />
     </div>
   )
 }

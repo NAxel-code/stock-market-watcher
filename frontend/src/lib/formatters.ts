@@ -114,6 +114,28 @@ export function formatMarketCap(value?: number, currency = 'USD'): string {
   return `$${value.toFixed(2)}`
 }
 
+/**
+ * A statement figure (revenue, net income), compact and signed, in its reporting currency. A currency without a
+ * symbol rule here is written as a code after the number; with no currency from the source, no symbol at all.
+ */
+export function formatStatementAmount(value: number | null | undefined, currency: string | null | undefined): string {
+  if (value === null || value === undefined) return '—'
+  const abs = Math.abs(value)
+  const curr = currency?.toUpperCase() ?? null
+  const body =
+    curr && ['USD', 'SGD', 'IDR'].includes(curr) && abs > 0
+      ? formatMarketCap(abs, curr)
+      : `${formatVolume(abs)}${curr ? ` ${curr}` : ''}`
+  return value < 0 ? `-${body}` : body
+}
+
+/** An ISO day (2027-02-10) as "10 Feb 2027", read as a calendar day, not shifted by the browser's time zone. */
+export function formatDay(iso: string): string {
+  const d = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(d)
+}
+
 /** Calculate total stock value for Indonesian lot size (1 lot = 100 shares) */
 export function calculateLotValue(pricePerShare: number, lots: number): number {
   return pricePerShare * lots * 100
