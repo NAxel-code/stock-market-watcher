@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.security import get_private_owner_id
 from app.db.store import store
@@ -98,4 +98,7 @@ def validate_ticker(request: WatchlistAddRequest) -> dict:
 @router.post("/correlation", response_model=WatchlistCorrelationResponse)
 def get_correlation(request: WatchlistCorrelationRequest) -> WatchlistCorrelationResponse:
     """Compute empirical and Marchenko-Pastur denoised correlation matrix for given tickers."""
-    return calculate_watchlist_correlation(request.tickers, frequency=request.frequency)
+    try:
+        return calculate_watchlist_correlation(request.tickers, frequency=request.frequency)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
