@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { SessionBar, SessionDot } from '@/components/features/SessionBar'
+import { SessionRuler } from '@/components/features/SessionRuler'
 import { Change, ErrorState, LayerHeader, LoadingRows, MarketBadge, Panel, StockTable } from '@/components/layers/shared'
 import { useMovers, useScreener } from '@/hooks/useLayerData'
 import { fetchBatchQuotes, fetchCalendarEvents } from '@/lib/api'
@@ -120,6 +121,9 @@ function GlobalOverview() {
         title={now.toLocaleDateString(isId ? 'id-ID' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
       />
 
+      {/* P6: one SGT ruler for all three markets, lit while in session; no "Open"/"Closed" words */}
+      <SessionRuler markets={MARKETS} />
+
       <div id="tour-market-summary" className="grid gap-3 md:grid-cols-3">
         {MARKETS.map((m, i) => {
           const quote = indices.data?.find((q) => q.ticker.toUpperCase() === benchmarks[i]?.ticker)
@@ -129,11 +133,7 @@ function GlobalOverview() {
               href={layerHref(marketToLayer(m))}
               className="space-y-4 rounded-lg border border-[#1f1f23] bg-[#0c0c0f] p-4 transition-colors hover:border-[#3f3f46]"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[15px] font-semibold text-[#f4f4f5]">{MARKET_META[m].name[language]}</span>
-                <SessionDot market={m} />
-              </div>
-              <SessionBar market={m} />
+              <span className="text-[15px] font-semibold text-[#f4f4f5]">{MARKET_META[m].name[language]}</span>
               <IndexFigure quote={quote} market={m} />
             </Link>
           )
