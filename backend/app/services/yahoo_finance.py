@@ -24,6 +24,7 @@ from app.models.schemas import (
     StockSearchResult,
     TopMover,
 )
+from app.services import registry
 from app.services.idx_rules import (
     calculate_idx_auto_rejection,
     get_market_session_status,
@@ -37,6 +38,8 @@ logger = logging.getLogger(__name__)
 # TTL Caches - Increased TTL and capacity to maximize throughput and eliminate cold-start stalls
 _quote_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=1000, ttl=120)
 _history_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=300, ttl=3600)
+# B9: symbols Yahoo has no price for; every endpoint answers 404 at once for 10 minutes instead of asking again.
+_not_found_cache: TTLCache[str, bool] = TTLCache(maxsize=500, ttl=600)
 _search_cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(maxsize=200, ttl=600)
 _market_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=50, ttl=120)
 _sparkline_cache: TTLCache[str, list[float]] = TTLCache(maxsize=1000, ttl=3600)
@@ -236,7 +239,7 @@ def _enrich_quote_metadata(data: dict[str, Any], ticker: str) -> None:
         data["lot_size"] = 100
         data["ara_price"] = None
         data["arb_price"] = None
-        data["tick_size"] = None
+        data["tick_size"] = registry.tick_size(ticker, current_price) if current_price else None  # B2
         if not data.get("currency") or data["currency"] == "USD":
             data["currency"] = "SGD"
     else:
@@ -244,7 +247,7 @@ def _enrich_quote_metadata(data: dict[str, Any], ticker: str) -> None:
         data["lot_size"] = 1
         data["ara_price"] = None
         data["arb_price"] = None
-        data["tick_size"] = None
+        data["tick_size"] = registry.tick_size(ticker, current_price) if current_price else None  # B2
 
     # CoinGecko Distance from 52W High / Low (Percentage)
     if high_52 and high_52 > 0 and current_price is not None:
@@ -262,12 +265,32 @@ def _enrich_quote_metadata(data: dict[str, Any], ticker: str) -> None:
     if not data.get("sector") and t_upper in DEFAULT_SECTORS:
         data["sector"], data["industry"] = DEFAULT_SECTORS[t_upper]
 
-    # CoinGecko 7-Day Sparkline
-    if t_upper in _sparkline_cache:
-        data["sparkline_7d"] = _sparkline_cache[t_upper]
-    else:
-        prev_close = data.get("previous_close", current_price)
-        data["sparkline_7d"] = [prev_close, current_price] if prev_close else [current_price]
+    data["sparkline_7d"], data["change_7d_percent"] = _seven_day(t_upper, current_price)
+
+
+def _seven_day(ticker: str, current_price: float | None) -> tuple[list[float], float | None]:
+    """B1: daily closes from the last close at least 7 days before the latest bar, ending at the current price.
+
+    The 7-day change is measured against that first close. No history means no figure (never yesterday's close).
+    """
+    if ticker not in _sparkline_cache:
+        closes: list[float] = []
+        try:
+            hist = yf.Ticker(ticker).history(period="1mo", interval="1d")
+            if isinstance(hist, pd.DataFrame) and not hist.empty and "Close" in hist:
+                s = hist["Close"].dropna()
+                before = (s.index <= s.index[-1] - pd.Timedelta(days=7)).nonzero()[0]
+                if len(before):
+                    closes = [round(float(x), 4) for x in s.iloc[int(before[-1]):]]
+        except Exception as exc:
+            logger.debug("7-day history failed for %s: %s", ticker, exc)
+        _sparkline_cache[ticker] = closes
+    closes = list(_sparkline_cache[ticker])
+    if len(closes) < 2 or not closes[0]:
+        return [], None
+    if current_price:
+        closes[-1] = current_price
+    return closes, round((closes[-1] - closes[0]) / closes[0] * 100, 2)
 
 
 def _listing_market(ticker: str) -> str:
@@ -322,6 +345,8 @@ def get_quote(ticker: str) -> StockQuoteResponse:
     if cache_key in _quote_cache:
         data = _quote_cache[cache_key]
         return StockQuoteResponse(**data, is_stale=False)
+    if cache_key in _not_found_cache:
+        raise StockNotFoundError(ticker)
 
     try:
         t = yf.Ticker(ticker)
@@ -416,7 +441,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                     "currency": fallback_curr,
                     "sector": sector_info[0] if sector_info else None,
                     "industry": sector_info[1] if sector_info else None,
-                    "as_of": _last_bar_time(t),
+                    "as_of": _last_bar_time(t) if current_price > 0 else None,
                 }
             else:
                 current_price = _safe_float(info.get("regularMarketPrice") or info.get("currentPrice"))
@@ -467,6 +492,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
         return StockQuoteResponse(**data, is_stale=False)
 
     except StockNotFoundError:
+        _not_found_cache[cache_key] = True
         raise
     except Exception as exc:
         logger.warning("yfinance error for %s: %s", ticker, exc)
@@ -495,6 +521,8 @@ def get_history(ticker: str, period: str = "1m") -> StockHistoryResponse:
     if cache_key in _history_cache:
         cached = _history_cache[cache_key]
         return StockHistoryResponse(**cached)
+    if ticker.upper() in _not_found_cache:
+        raise StockNotFoundError(ticker)
 
     yf_period, yf_interval = PERIOD_MAP.get(period_key, ("1mo", "1d"))
 
@@ -573,8 +601,32 @@ def _is_primary_listing(ticker: str, exchange: str) -> bool:
     return True
 
 
+# B8: the exchanges the app covers, by Yahoo exchange code.
+SEARCH_EXCHANGES = {
+    "NYQ", "NMS", "NGM", "NCM", "ASE", "PCX", "BTS", "NYS", "NAS",  # US: NYSE, Nasdaq tiers, NYSE American/Arca, Cboe
+    "SES",  # SGX
+    "JKT",  # IDX
+}
+SEARCH_TYPES = {"EQUITY", "ETF"}
+_US_NASDAQ = {"NMS", "NGM", "NCM", "NAS"}
+
+
+def _is_listing_we_cover(sym: str, exchange: str, quote_type: str) -> bool:
+    """B8: primary US, SGX and IDX shares and ETFs; no OTC ADRs, foreign exchanges, futures or US warrants/units."""
+    if exchange.upper() not in SEARCH_EXCHANGES or quote_type.upper() not in SEARCH_TYPES:
+        return False
+    s = sym.upper()
+    if exchange.upper() in _US_NASDAQ and len(s) == 5 and s[-1] in "WUR":  # Nasdaq 5th letter: warrant, unit, right
+        return False
+    return not any(tag in s for tag in ("-WT", "-WS", "-U", ".WS", ".U"))
+
+
 def search_tickers(query: str) -> list[StockSearchResult]:
-    """Search tickers by query string."""
+    """Search tickers by query string: primary US, SGX and IDX listings only (B8).
+
+    Yahoo ranks a company's home listing first, so a later result with the same company name (a depository receipt
+    or second line elsewhere, such as BBCA's SGX receipt IBKD.SI) is left out.
+    """
     cache_key = query.lower().strip()
     if cache_key in _search_cache:
         return [StockSearchResult(**r) for r in _search_cache[cache_key]]
@@ -584,11 +636,18 @@ def search_tickers(query: str) -> list[StockSearchResult]:
         quotes = results.quotes if hasattr(results, "quotes") else []
 
         items = []
+        seen_names: set[str] = set()
         for q in quotes:
             sym = q.get("symbol")
             if not sym:
                 continue
             raw_exch = q.get("exchange", "N/A")
+            if not _is_listing_we_cover(sym, raw_exch, q.get("quoteType", "")):
+                continue
+            company = (q.get("longname") or q.get("shortname") or sym).strip().lower()
+            if company in seen_names:
+                continue
+            seen_names.add(company)
             clean_exch = _clean_exchange_name(raw_exch, sym)
             curr = _resolve_ticker_currency(sym, raw_exch)
             is_pri = _is_primary_listing(sym, raw_exch)

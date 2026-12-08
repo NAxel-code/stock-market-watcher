@@ -101,4 +101,5 @@ def post_analyze_custom_portfolio(
     return portfolio_engine.analyze_portfolio(
         holdings=request.holdings,
         base_currency=request.base_currency,
+        market=request.market,
     )

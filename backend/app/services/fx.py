@@ -7,9 +7,10 @@ typed-in fallback rate.
 """
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
+import pandas as pd
 import yfinance as yf
 from cachetools import TTLCache
 
@@ -33,6 +34,7 @@ PAIRS: list[tuple[str, str]] = [
 ]
 
 _snapshot_cache: TTLCache = TTLCache(maxsize=1, ttl=60)
+_history_cache: TTLCache = TTLCache(maxsize=8, ttl=6 * 3600)
 
 
 class FXUnavailable(Exception):
@@ -134,3 +136,32 @@ def rate(frm: str, to: str) -> dict[str, Any]:
     if row["status"] != "ok":
         raise FXUnavailable(row["reason"])
     return {"rate": row["rate"], "as_of": row["as_of"], "source": SOURCE}
+
+
+def _usd_to_on(currency: str, day: date) -> float:
+    """USD -> currency at Yahoo's daily close on `day`, or the last close before it (weekends, holidays)."""
+    if currency == "USD":
+        return 1.0
+    if currency not in LEGS:
+        raise ValueError(f"Unsupported currency {currency}; supported: USD, {', '.join(LEGS)}")
+    symbol, per_usd = LEGS[currency]
+    if currency not in _history_cache:
+        try:
+            closes = yf.Ticker(symbol).history(period="10y", interval="1d")["Close"].dropna()
+        except Exception as exc:
+            raise FXUnavailable(f"{SOURCE} has no history for {symbol}: {exc}") from exc
+        _history_cache[currency] = pd.Series(
+            {ts.date(): float(v) if per_usd else 1.0 / float(v) for ts, v in closes.items()}, dtype=float
+        ).sort_index()
+    series = _history_cache[currency]
+    before = series[series.index <= day]
+    if before.empty:
+        raise FXUnavailable(f"{SOURCE} has no {symbol} close on or before {day.isoformat()}")
+    return float(before.iloc[-1])
+
+
+def historical_rate(frm: str, to: str, day: date) -> float:
+    """Rate to convert one unit of `frm` into `to` at the close on `day`. Raises ValueError or FXUnavailable."""
+    f, t = frm.strip().upper(), to.strip().upper()
+    return 1.0 if f == t else _usd_to_on(t, day) / _usd_to_on(f, day)
+

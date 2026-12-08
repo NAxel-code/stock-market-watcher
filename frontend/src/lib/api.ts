@@ -258,11 +258,12 @@ export const fetchPortfolioAnalysis = (baseCurrency: string = 'USD'): Promise<Po
 
 export const analyzeCustomPortfolio = (
   holdings: PortfolioHoldingItem[],
-  baseCurrency: string = 'USD'
+  baseCurrency: string = 'USD',
+  market: 'US' | 'SGX' | 'IDX' | null = null
 ): Promise<PortfolioAnalysisResponse> =>
   apiFetch<PortfolioAnalysisResponse>('/api/v1/portfolio/analyze', {
     method: 'POST',
-    body: JSON.stringify({ holdings, base_currency: baseCurrency }),
+    body: JSON.stringify({ holdings, base_currency: baseCurrency, market }),
   })
 
 export const fetchMacroIntelligence = (market: MarketParamCode = 'GLOBAL'): Promise<MacroIntelligenceResponse> =>

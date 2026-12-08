@@ -75,15 +75,34 @@ def test_movers_global_merges_all_markets() -> None:
     assert markets == {"US", "SGX", "IDX"}
 
 
-def test_sectors_average_change() -> None:
-    quotes = [_quote("BBCA.JK", 2.0), _quote("BBRI.JK", 4.0), _quote("TLKM.JK", -1.0)]
-    with patch("app.services.market_layers.yf_service.get_batch_quotes", return_value=quotes):
+def _usd(frm: str, to: str) -> dict:
+    return {"rate": {"USD": 1.0, "SGD": 0.75, "IDR": 0.00006}[frm]}
+
+
+def test_sectors_weighted_by_market_cap() -> None:
+    # B7: BBCA is three times BBRI's size, so the sector moves 3/4 with BBCA.
+    quotes = [_quote("BBCA.JK", 2.0, cap=3e15), _quote("BBRI.JK", 4.0, cap=1e15), _quote("TLKM.JK", -1.0)]
+    with (
+        patch("app.services.market_layers.yf_service.get_batch_quotes", return_value=quotes),
+        patch("app.services.market_layers.fx.rate", side_effect=_usd),
+    ):
         res = market_layers.get_sectors("IDX")
     fin = next(s for s in res.sectors if s.sector == "Financials")
-    assert fin.avg_change_percent == pytest.approx(3.0)
+    assert fin.avg_change_percent == pytest.approx(2.5)
     assert fin.count == 2
     assert fin.best == "BBRI.JK"
-    assert fin.by_market == {"IDX": pytest.approx(3.0)}
+    assert fin.by_market == {"IDX": pytest.approx(2.5)}
+
+
+def test_sector_without_caps_has_no_figure() -> None:
+    quotes = [_quote("BBCA.JK", 2.0, cap=None), _quote("BBRI.JK", 4.0, cap=None)]
+    with (
+        patch("app.services.market_layers.yf_service.get_batch_quotes", return_value=quotes),
+        patch("app.services.market_layers.fx.rate", side_effect=_usd),
+    ):
+        res = market_layers.get_sectors("IDX")
+    fin = next(s for s in res.sectors if s.sector == "Financials")
+    assert fin.avg_change_percent is None and fin.by_market == {}
 
 
 def test_screener_filters() -> None:
@@ -191,6 +210,21 @@ def test_models_market_scoping() -> None:
     assert {s["ticker"] for s in res["trend_signals"]} == {"^JKSE", "^JKLQ45", "EIDO"}
     assert all(s["signal"] == "UNAVAILABLE" for s in res["trend_signals"])
     assert [t["market"] for t in res["stress_tests"]] == ["IDX"]
+    # B10: the IDX tab works on the IDX slice of the portfolio (BBCA alone), not on the whole portfolio.
+    assert res["concentration"]["top3_tickers"] == ["BBCA.JK"] and res["concentration"]["largest_pct"] == 100.0
+    assert res["concentration"]["by_currency"] == {"IDR": 100.0}
+    assert res["stress_tests"][0]["portfolio_pct"] == -15.0
+
+
+def test_models_global_uses_the_whole_portfolio() -> None:
+    intelligence._models_cache.clear()
+    with (
+        patch("app.services.intelligence.yf.Ticker", side_effect=Exception("offline")),
+        patch("app.services.fx._fetch_leg", side_effect=_fx_ok),
+    ):
+        res = intelligence.get_live_models_overview(base_currency="USD", market="GLOBAL")
+    assert len(res["concentration"]["top3_tickers"]) == 3
+    assert {"US", "SGX", "IDX"} <= {t["market"] for t in res["stress_tests"]}
 
 
 def test_models_without_fx_keeps_trend_signals_and_marks_portfolio_not_connected() -> None:

@@ -32,6 +32,8 @@ from app.services.market_universe import MarketParam, markets_for, tickers_for
 logger = logging.getLogger(__name__)
 
 _macro_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=600)
+# B9: SORA is published once a day; its answer (or MAS being down) is kept for 30 minutes.
+_mas_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=1, ttl=1800)
 _news_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=32, ttl=300)
 _calendar_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=1800)
 _models_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=16, ttl=600)
@@ -113,11 +115,21 @@ def _fetch_us_treasury_curve() -> dict[str, Any]:
 
 
 def _fetch_mas_sora() -> dict[str, Any]:
-    """Live SORA from the MAS open API (D3). No typed-in rate: when MAS does not answer, the reason is returned."""
+    """Live SORA from the MAS open API (D3). No typed-in rate: when MAS does not answer, the reason is returned.
+
+    B9: a 1 s timeout and a 30-minute cache, so a slow MAS no longer holds up the Global and SGX macro pages.
+    """
+    if "sora" in _mas_cache:
+        return _mas_cache["sora"]
+    _mas_cache["sora"] = _fetch_mas_sora_live()
+    return _mas_cache["sora"]
+
+
+def _fetch_mas_sora_live() -> dict[str, Any]:
     url = "https://eservices.mas.gov.sg/api/action/datastore/search.json?resource_id=9a0bf149-308c-4bd2-832d-76c8e6cb47ed&limit=5&sort=end_of_day%20desc"
     reason = "MAS open API returned no SORA records"
     try:
-        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+        with httpx.Client(timeout=1.0, headers=_HTTP_HEADERS) as client:
             resp = client.get(url)
             if resp.status_code != 200:
                 reason = f"MAS open API answered HTTP {resp.status_code}"
@@ -305,6 +317,15 @@ def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     return data
 
 
+def _strip_publisher(title: str, source: str) -> str:
+    """P10: feeds such as Google News end each title with " - Publisher"; the publisher is already in `source`."""
+    for sep in (" - ", " | ", " — "):
+        suffix = f"{sep}{source}"
+        if source and title.endswith(suffix):
+            return title[: -len(suffix)].rstrip()
+    return title
+
+
 def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str = "US") -> list[dict[str, Any]]:
     """Parse an RSS 2.0 XML feed into normalized headline items."""
     items: list[dict[str, Any]] = []
@@ -321,11 +342,12 @@ def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str
                 src_el = el.find("source")
                 source = (src_el.text.strip() if src_el is not None and src_el.text else default_source)
 
+                title = _strip_publisher(title, source)
                 if not title or not link:
                     continue
 
-                pub_iso = datetime.now(UTC).isoformat()
-                pub_display = "LIVE"
+                pub_iso: str | None = None  # an undated headline gets no made-up time
+                pub_display = ""
                 if pub_raw:
                     try:
                         dt = parsedate_to_datetime(pub_raw)
@@ -395,7 +417,7 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
     # Deduplicate by title and sort newest first
     seen_titles: set[str] = set()
     unique_items: list[dict[str, Any]] = []
-    for item in sorted(all_items, key=lambda x: x["published_at"], reverse=True):
+    for item in sorted(all_items, key=lambda x: (x["published_at"] is not None, x["published_at"] or ""), reverse=True):
         key = item["title"].lower()
         if key in seen_titles:
             continue
@@ -419,7 +441,10 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
 
 
 def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
-    """Fetch live upcoming earnings and ex-dividend dates from yfinance."""
+    """Upcoming earnings and ex-dividend dates from Yahoo (B3).
+
+    Yahoo does not say whether the company has confirmed a date, so every Yahoo date is EST.; past dates drop out.
+    """
     events: list[dict[str, Any]] = []
     today = datetime.now(ZoneInfo("Asia/Singapore")).date()
     market = "IDX" if sym.endswith(".JK") else ("SGX" if sym.endswith(".SI") else "US")
@@ -436,18 +461,19 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
             ev_date = d.date() if isinstance(d, datetime) else d
             if isinstance(ev_date, date):
                 delta = (ev_date - today).days
-                if delta >= -7:
+                if delta >= 0:
                     eps_avg = cal.get("Earnings Average")
                     eps_str = f" (Est. EPS {eps_avg:.2f})" if isinstance(eps_avg, (int, float)) else ""
                     events.append({
                         "date_iso": ev_date.isoformat(),
+                        "datetime_iso": None,  # Yahoo gives a day, not a time
                         "date_label": ev_date.strftime("%a %d %b").upper(),
                         "days_away": delta,
                         "market": market,
                         "type": "EARNINGS",
                         "ticker": sym,
                         "event": f"{sym} Earnings Release{eps_str}",
-                        "status": "CONFIRMED" if len(e_dates) == 1 else "EST.",
+                        "status": "EST.",
                     })
 
         # Ex-Dividend Date
@@ -456,16 +482,17 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
             ex_d = ex_d.date()
         if isinstance(ex_d, date):
             delta = (ex_d - today).days
-            if delta >= -3:
+            if delta >= 0:
                 events.append({
                     "date_iso": ex_d.isoformat(),
+                    "datetime_iso": None,
                     "date_label": ex_d.strftime("%a %d %b").upper(),
                     "days_away": delta,
                     "market": market,
                     "type": "DIVIDEND",
                     "ticker": sym,
                     "event": f"{sym} Ex-Dividend Date",
-                    "status": "CONFIRMED",
+                    "status": "EST.",
                 })
     except Exception as exc:
         logger.debug("Calendar fetch failed for %s: %s", sym, exc)
@@ -502,7 +529,7 @@ def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     events.sort(key=lambda e: e["date_iso"])
 
     data = {
-        "as_of": now_sgt.strftime("%a %d %b %Y · %H:%M SGT").upper(),
+        "as_of": now_sgt.isoformat(),
         "quarter_tracker": {
             "quarter_label": f"Q{q_num} {today.year}",
             "day_of_quarter": day_of_q,
@@ -591,12 +618,24 @@ def get_live_models_overview(base_currency: str = "USD", market: MarketParam = "
         "base_currency": currency,
         "trend_signals": trend_signals,
     }
+    # B10: a market tab works on that market's slice of the portfolio as a portfolio of its own; Global on all of it.
+    holdings = [
+        h for h in portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO
+        if market == "GLOBAL" or portfolio_engine.market_of_holding(h) == market
+    ]
+    if not holdings:
+        result.update(
+            total_value_base=None,
+            concentration=None,
+            stress_tests=[],
+            portfolio_status={"status": "not_connected", "reason": f"The portfolio has no {market} holdings"},
+        )
+        _models_cache[cache_key] = result
+        return result
     try:
         # Live portfolio concentration & first-order stress tests
-        analysis = portfolio_engine.analyze_portfolio(
-            holdings=portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO,
-            base_currency=currency,
-        )
+        analysis = portfolio_engine.analyze_portfolio(holdings=holdings, base_currency=currency)
+        listed = {h.holding.ticker: portfolio_engine.market_of_holding(h.holding) for h in analysis.holdings}
         sorted_holdings = sorted(analysis.holdings, key=lambda h: h.weight_percent, reverse=True)
         top3 = sorted_holdings[:3]
         top3_pct = round(sum(h.weight_percent for h in top3), 1)
@@ -605,15 +644,15 @@ def get_live_models_overview(base_currency: str = "USD", market: MarketParam = "
         usd_weight = analysis.allocation.by_currency.get("USD", 0.0)
         us_tech_weight = sum(
             h.weight_percent for h in analysis.holdings
-            if h.holding.exchange == "US" and (h.holding.sector or "") == "Technology"
+            if listed[h.holding.ticker] == "US" and (h.holding.sector or "") == "Technology"
         )
         sg_bank_weight = sum(
             h.weight_percent for h in analysis.holdings
-            if h.holding.exchange == "SGX" and "Financial" in (h.holding.sector or "")
+            if listed[h.holding.ticker] == "SGX" and "Financial" in (h.holding.sector or "")
         )
         idx_weight = sum(
             h.weight_percent for h in analysis.holdings
-            if h.holding.exchange == "IDX"
+            if listed[h.holding.ticker] == "IDX"
         )
 
         total_val = analysis.total_value_base

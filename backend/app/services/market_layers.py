@@ -11,7 +11,9 @@ from app.models.schemas import (
     SectorsResponse,
     StockQuoteResponse,
 )
+from app.services import fx
 from app.services import yahoo_finance as yf_service
+from app.services.fx import FXUnavailable
 from app.services.market_universe import MarketParam, items_for, market_of
 
 
@@ -61,29 +63,48 @@ def get_movers(market: MarketParam, limit: int = 8) -> MoversResponse:
     )
 
 
+def _usd_cap(r: LayerStockRow) -> float | None:
+    """Market cap in USD, so names quoted in different currencies (H78 in USD on SGX) weigh fairly."""
+    if not r.market_cap or r.market_cap <= 0:
+        return None
+    try:
+        return r.market_cap * fx.rate(r.currency, "USD")["rate"]
+    except (ValueError, FXUnavailable):
+        return None
+
+
+def _cap_weighted(members: list[LayerStockRow], caps: dict[str, float | None]) -> float | None:
+    """B7: the sector's move weighted by market cap; names without a cap are left out; None if none has one."""
+    weighed = [(m.change_percent, caps[m.ticker]) for m in members if caps.get(m.ticker)]
+    total = sum(c for _, c in weighed)
+    return round(sum(ch * c for ch, c in weighed) / total, 2) if total > 0 else None
+
+
 def get_sectors(market: MarketParam) -> SectorsResponse:
     rows, _ = get_layer_rows(market)
     grouped: dict[str, list[LayerStockRow]] = defaultdict(list)
     for r in rows:
         grouped[r.sector].append(r)
 
+    caps = {r.ticker: _usd_cap(r) for r in rows}
     sectors: list[SectorRow] = []
     for sector, members in grouped.items():
-        per_market: dict[str, list[float]] = defaultdict(list)
+        per_market: dict[str, list[LayerStockRow]] = defaultdict(list)
         for m in members:
-            per_market[m.market].append(m.change_percent)
+            per_market[m.market].append(m)
+        by_market = {mk: v for mk, v in ((mk, _cap_weighted(ms, caps)) for mk, ms in per_market.items()) if v is not None}
         ranked = sorted(members, key=lambda r: r.change_percent)
         sectors.append(
             SectorRow(
                 sector=sector,
-                avg_change_percent=round(sum(m.change_percent for m in members) / len(members), 2),
+                avg_change_percent=_cap_weighted(members, caps),
                 count=len(members),
                 best=ranked[-1].ticker,
                 worst=ranked[0].ticker,
-                by_market={mk: round(sum(v) / len(v), 2) for mk, v in per_market.items()},
+                by_market=by_market,
             )
         )
-    sectors.sort(key=lambda s: s.avg_change_percent, reverse=True)
+    sectors.sort(key=lambda s: (s.avg_change_percent is not None, s.avg_change_percent or 0.0), reverse=True)
     return SectorsResponse(market=market, as_of=_now(), sectors=sectors)
 
 

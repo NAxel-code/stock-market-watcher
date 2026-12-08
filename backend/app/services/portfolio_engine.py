@@ -8,8 +8,12 @@ Clean multi-asset holdings tracker:
 """
 
 import logging
+import math
 import uuid
-from datetime import UTC, datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime
+
+import pandas as pd
 
 from app.models.schemas import (
     HoldingPerformance,
@@ -18,7 +22,7 @@ from app.models.schemas import (
     PortfolioHoldingItem,
     PortfolioRiskMetrics,
 )
-from app.services import data_collector
+from app.services import data_collector, fx, registry
 from app.services import yahoo_finance as yf_service
 
 logger = logging.getLogger(__name__)
@@ -122,19 +126,102 @@ DEFAULT_INSTITUTIONAL_PORTFOLIO: list[PortfolioHoldingItem] = [
     ),
 ]
 
-HISTORICAL_FX_RATES_TO_SGD = {
-    "USD": 1.3350,
-    "SGD": 1.0000,
-    "IDR": 0.000085,
-    "GBP": 1.6850,
+
+BETA_BENCHMARK = "VWRA.L"
+BENCHMARKS = {
+    "vwra_all_world_1y_return_pct": "VWRA.L",
+    "sti_1y_return_pct": "^STI",
+    "sp500_1y_return_pct": "^GSPC",
 }
+RISK_FREE = "^IRX"  # 13-week US T-bill yield, in percent
+
+
+def _closes(ticker: str) -> pd.Series | None:
+    """One year of daily closes keyed by calendar date, or None when the source has none."""
+    try:
+        hist = yf_service.get_history(ticker, "1y")
+    except Exception as exc:
+        logger.debug("No history for %s: %s", ticker, exc)
+        return None
+    if not hist.data:
+        return None
+    s = pd.Series({pd.Timestamp(p.timestamp).date(): p.close for p in hist.data}, dtype=float)
+    return s[~s.index.duplicated(keep="last")].sort_index()
+
+
+def _round(x: float | None, nd: int = 2) -> float | None:
+    return None if x is None or not math.isfinite(x) else round(x, nd)
+
+
+def _risk_and_benchmarks(weights: dict[str, float]) -> tuple[dict, dict]:
+    """B4: beta, volatility, drawdown and Sharpe from a year of daily closes, weighted by today's weights.
+
+    Returns are in each listing's own currency (FX moves are not in these figures). Any holding without history
+    leaves every risk figure empty rather than describing part of the portfolio.
+    """
+    tickers = list(weights) + [BETA_BENCHMARK, *BENCHMARKS.values(), RISK_FREE]
+    with ThreadPoolExecutor(max_workers=min(10, len(tickers))) as pool:
+        closes = dict(zip(tickers, pool.map(_closes, tickers), strict=True))
+
+    bench = {key: (_round((c.iloc[-1] / c.iloc[0] - 1) * 100) if c is not None and len(c) > 1 else None)
+             for key, c in ((k, closes[t]) for k, t in BENCHMARKS.items())}
+    empty = {"portfolio_beta": None, "annualized_volatility": None, "max_drawdown": None, "sharpe_ratio": None}
+    total = sum(weights.values())
+    if total <= 0 or any(closes[t] is None or len(closes[t]) < 20 for t in weights):
+        return empty, bench
+
+    prices = pd.DataFrame({t: closes[t] for t in weights}).sort_index().ffill().dropna()
+    rets = prices.pct_change().dropna()
+    if len(rets) < 20:
+        return empty, bench
+    port = sum(rets[t] * (w / total) for t, w in weights.items())
+
+    vol = float(port.std() * math.sqrt(252))
+    wealth = (1 + port).cumprod()
+    drawdown = float((wealth / wealth.cummax() - 1).min())
+
+    beta = None
+    b = closes[BETA_BENCHMARK]
+    if b is not None:
+        pair = pd.concat([port, b.pct_change()], axis=1, join="inner").dropna()
+        if len(pair) >= 20 and pair.iloc[:, 1].var() > 0:
+            beta = float(pair.iloc[:, 0].cov(pair.iloc[:, 1]) / pair.iloc[:, 1].var())
+
+    sharpe = None
+    rf = closes[RISK_FREE]
+    if rf is not None and vol > 0:
+        sharpe = (float(port.mean() * 252) - float(rf.iloc[-1]) / 100) / vol
+
+    risk = {
+        "portfolio_beta": _round(beta),
+        "annualized_volatility": _round(vol * 100, 1),
+        "max_drawdown": _round(drawdown * 100, 1),
+        "sharpe_ratio": _round(sharpe),
+    }
+    return risk, bench
+
+
+def _is_single_stock(h: PortfolioHoldingItem) -> bool:
+    """B5: concentration caps are for single stocks; funds and indexes are already diversified."""
+    inst = registry.get(h.ticker)
+    return inst.type == "stock" if inst is not None else h.asset_type.upper() == "EQUITY"
+
+
+def market_of_holding(h: PortfolioHoldingItem) -> str:
+    """The holding's listing market from the registry, else what the holding itself says."""
+    inst = registry.get(h.ticker)
+    return inst.market if inst is not None else h.exchange.upper()
 
 
 def analyze_portfolio(
     holdings: list[PortfolioHoldingItem],
     base_currency: str = "USD",
+    market: str | None = None,
 ) -> PortfolioAnalysisResponse:
-    """Analyze portfolio holdings with pure Stock vs FX split (fees isolated) and concentration checks."""
+    """Analyze portfolio holdings with pure Stock vs FX split (fees isolated) and concentration checks.
+
+    B6: every figure is worked out on the whole portfolio; `market` only picks which holdings are returned.
+    """
     if not holdings:
         holdings = DEFAULT_INSTITUTIONAL_PORTFOLIO
 
@@ -151,6 +238,7 @@ def analyze_portfolio(
     total_fees_base = 0.0
     total_stock_alpha_base = 0.0
     total_fx_move_base = 0.0
+    cost_fx_gaps: list[str] = []
 
     for h in holdings:
         q = quotes_map.get(h.ticker)
@@ -164,15 +252,16 @@ def analyze_portfolio(
         current_val_base = conv_current["converted_amount"]
         current_fx_rate = conv_current.get("rate", 1.0)
 
-        if base_currency == "SGD":
-            cost_fx_rate = HISTORICAL_FX_RATES_TO_SGD.get(h.currency, current_fx_rate)
-        else:
-            conv_hist_sgd = HISTORICAL_FX_RATES_TO_SGD.get(h.currency)
-            conv_base_sgd = HISTORICAL_FX_RATES_TO_SGD.get(base_currency)
-            if conv_hist_sgd and conv_base_sgd and conv_base_sgd > 0:
-                cost_fx_rate = conv_hist_sgd / conv_base_sgd
-            else:
-                cost_fx_rate = current_fx_rate
+        # Cost is converted at the FX close on the purchase date (Yahoo), not at a typed-in rate. Without one,
+        # today's rate is used and the response says which holdings show no FX move because of it.
+        try:
+            if not h.purchase_date:
+                raise ValueError("no purchase date")
+            cost_fx_rate = fx.historical_rate(h.currency, base_currency, date.fromisoformat(h.purchase_date))
+        except (ValueError, fx.FXUnavailable) as exc:
+            cost_fx_rate = current_fx_rate
+            if h.currency.upper() != base_currency:
+                cost_fx_gaps.append(f"{h.ticker} ({exc})")
 
         fees_base = h.fees * cost_fx_rate
         cost_val_base = gross_cost_native * cost_fx_rate + fees_base
@@ -223,11 +312,12 @@ def analyze_portfolio(
         weight = (p.current_value_base / total_value_base * 100.0) if total_value_base > 0 else 0.0
         p.weight_percent = round(weight, 2)
 
-        if weight > 8.0:
+        single_stock = _is_single_stock(p.holding)
+        if single_stock and weight > 8.0:
             p.is_above_8pct_cap = True
             position_warnings.append(f"{p.holding.ticker} weight {weight:.1f}% exceeds 8% concentration cap")
 
-        if weight > 12.0:
+        if single_stock and weight > 12.0:
             p.is_above_12pct_trim = True
             position_warnings.append(f"{p.holding.ticker} weight {weight:.1f}% EXCEEDS 12% TRIM CAP - rebalance needed")
 
@@ -243,22 +333,28 @@ def analyze_portfolio(
     total_pnl_base = total_value_base - total_cost_base
     total_pnl_pct = (total_pnl_base / total_cost_base * 100.0) if total_cost_base > 0 else 0.0
 
-    risk = PortfolioRiskMetrics(
-        portfolio_beta=1.04,
-        annualized_volatility=14.8,
-        max_drawdown=-9.4,
-        sharpe_ratio=1.65,
-        position_cap_warnings=position_warnings,
-    )
+    weights: dict[str, float] = {}
+    for p in holding_performances:
+        weights[p.holding.ticker] = weights.get(p.holding.ticker, 0.0) + p.current_value_base
+    risk_figures, bench_returns = _risk_and_benchmarks(weights)
+    risk = PortfolioRiskMetrics(**risk_figures, position_cap_warnings=position_warnings)
+    benchmarks = {"portfolio_total_return_pct": round(total_pnl_pct, 2), **bench_returns}
 
-    benchmarks = {
-        "portfolio_total_return_pct": round(total_pnl_pct, 2),
-        "vwra_all_world_sgd_return_pct": 14.8,
-        "sti_singapore_sgd_return_pct": 8.4,
-        "sp500_us_sgd_return_pct": 16.2,
-    }
+    shown = holding_performances
+    market_value = market_weight = None
+    if market:
+        shown = [p for p in holding_performances if market_of_holding(p.holding) == market]
+        market_value = sum(p.current_value_base for p in shown)
+        market_weight = (market_value / total_value_base * 100.0) if total_value_base > 0 else 0.0
 
     return PortfolioAnalysisResponse(
+        cost_fx_note=(
+            "Cost converted at today's rate, so no FX move is shown, for: " + "; ".join(cost_fx_gaps)
+            if cost_fx_gaps else None
+        ),
+        market=market,
+        market_value_base=_round(market_value),
+        market_weight_percent=_round(market_weight),
         base_currency=base_currency,
         as_of=now_iso,
         total_cost_base=round(total_cost_base, 2),
@@ -268,7 +364,7 @@ def analyze_portfolio(
         unrealized_pnl_percent=round(total_pnl_pct, 2),
         total_stock_move_pnl_base=round(total_stock_alpha_base, 2),
         total_fx_move_pnl_base=round(total_fx_move_base, 2),
-        holdings=holding_performances,
+        holdings=shown,
         allocation=PortfolioAllocationBreakdown(
             by_sector=by_sector,
             by_country=by_country,

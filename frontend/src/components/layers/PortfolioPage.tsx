@@ -31,7 +31,7 @@ import type {
   PortfolioAnalysisResponse,
 } from '@/types/stock'
 import { MARKET_META, layerToMarket, tickerInLayer, type Layer } from '@/lib/markets'
-import { layerEyebrow } from '@/components/layers/shared'
+import { layerEyebrow, NotConnected } from '@/components/layers/shared'
 import { isSampleHoldings } from '@/lib/portfolio-sample'
 
 type AllocationTab = 'SECTOR' | 'COUNTRY' | 'CURRENCY'
@@ -71,12 +71,11 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   const [newSector] = useState('Technology')
   const [newCountry, setNewCountry] = useState<string>(market === 'IDX' ? 'ID' : market === 'SGX' ? 'SG' : 'US')
 
-  // Only holdings listed in this layer's market are analysed (Global keeps all).
+  // B6: the whole portfolio is analysed; a market layer only gets its own holdings back (Global keeps all).
   const runAnalysis = useCallback(async (items: PortfolioHoldingItem[], curr: string) => {
-    const visible = items.filter((h) => tickerInLayer(h.ticker, layer))
-    if (visible.length === 0) return
+    if (!items.some((h) => tickerInLayer(h.ticker, layer))) return
     try {
-      const resp = await analyzeCustomPortfolio(visible, curr)
+      const resp = await analyzeCustomPortfolio(items, curr, layerToMarket(layer))
       setAnalysis(resp)
     } catch (err) {
       console.error('Failed to analyze portfolio:', err)
@@ -138,10 +137,9 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
 
   // 2. Re-analyze when Base Currency changes
   useEffect(() => {
-    const visible = holdings.filter((h) => tickerInLayer(h.ticker, layer))
-    if (visible.length === 0) return
+    if (!holdings.some((h) => tickerInLayer(h.ticker, layer))) return
     let active = true
-    analyzeCustomPortfolio(visible, baseCurrency)
+    analyzeCustomPortfolio(holdings, baseCurrency, layerToMarket(layer))
       .then((resp) => {
         if (active) setAnalysis(resp)
       })
@@ -488,11 +486,15 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                 <div className="mt-4 pt-3 border-t border-[#222226] grid grid-cols-2 gap-2 text-xs font-mono">
                   <div>
                     <span className="text-[#71717a] text-[10px]">Beta (vs Benchmark)</span>
-                    <p className="font-bold text-[#f4f4f5]">{analysis.risk.portfolio_beta.toFixed(2)}</p>
+                    <p className="font-bold text-[#f4f4f5]">
+                      {analysis.risk.portfolio_beta !== null ? analysis.risk.portfolio_beta.toFixed(2) : <NotConnected />}
+                    </p>
                   </div>
                   <div>
                     <span className="text-[#71717a] text-[10px]">Annualized Volatility</span>
-                    <p className="font-bold text-[#f4f4f5]">{analysis.risk.annualized_volatility.toFixed(1)}%</p>
+                    <p className="font-bold text-[#f4f4f5]">
+                      {analysis.risk.annualized_volatility !== null ? `${analysis.risk.annualized_volatility.toFixed(1)}%` : <NotConnected />}
+                    </p>
                   </div>
                 </div>
               </div>

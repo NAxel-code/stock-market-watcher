@@ -22,7 +22,7 @@ class StockQuoteResponse(BaseModel):
     is_idx: bool = False
     ara_price: float | None = None
     arb_price: float | None = None
-    tick_size: int | None = None
+    tick_size: float | None = None  # B2: registry tick rule (SGX ticks are below 1)
     lot_size: int = 100
     fifty_two_week_position: float | None = None
     # CoinGecko Enhancements
@@ -31,6 +31,7 @@ class StockQuoteResponse(BaseModel):
     distance_from_52w_high: float | None = None
     distance_from_52w_low: float | None = None
     sparkline_7d: list[float] = Field(default_factory=list)
+    change_7d_percent: float | None = None  # B1: from daily closes; None when history is missing
     # D6 provenance: where the price came from, when it was set, and whether it is live, delayed or a close
     source: str | None = None
     as_of: str | None = None
@@ -316,7 +317,7 @@ class MarketInstrument(BaseModel):
 class YieldCurvePoint(BaseModel):
     tenor: str  # '3M', '6M', '2Y', '5Y', '10Y', '30Y'
     yield_rate: float  # in percentage, e.g. 4.25
-    change_bps: float  # basis points change, e.g. -2.5
+    change_bps: float | None = None  # basis points change; the source names the period
     country: str  # 'US', 'SG', 'ID'
     source: str = "Central Bank / Treasury"
 
@@ -387,10 +388,11 @@ class PortfolioAllocationBreakdown(BaseModel):
 
 
 class PortfolioRiskMetrics(BaseModel):
-    portfolio_beta: float
-    annualized_volatility: float
-    max_drawdown: float
-    sharpe_ratio: float
+    # B4: from a year of daily closes (listing currency); None when any holding has no history
+    portfolio_beta: float | None = None
+    annualized_volatility: float | None = None
+    max_drawdown: float | None = None
+    sharpe_ratio: float | None = None
     position_cap_warnings: list[str]
 
 
@@ -407,12 +409,20 @@ class PortfolioAnalysisResponse(BaseModel):
     holdings: list[HoldingPerformance]
     allocation: PortfolioAllocationBreakdown
     risk: PortfolioRiskMetrics
-    benchmark_comparison: dict[str, float]
+    benchmark_comparison: dict[str, float | None]
+    # B6: when a market filter is set, `holdings` is that market's slice; weights and totals stay whole-portfolio
+    market: str | None = None
+    market_value_base: float | None = None
+    market_weight_percent: float | None = None
+    # Holdings whose cost had no FX close for the purchase date (converted at today's rate instead)
+    cost_fx_note: str | None = None
 
 
 class PortfolioAnalyzeRequest(BaseModel):
     base_currency: str = "USD"
     holdings: list[PortfolioHoldingItem]
+    # B6: send the whole portfolio; the market only filters which holdings come back
+    market: Literal["US", "SGX", "IDX"] | None = None
 
 
 class BacktestTradeRecord(BaseModel):
@@ -533,7 +543,7 @@ class MoversResponse(BaseModel):
 
 class SectorRow(BaseModel):
     sector: str
-    avg_change_percent: float
+    avg_change_percent: float | None  # B7: market-cap weighted; None when no member has a cap
     count: int
     best: str | None = None
     worst: str | None = None

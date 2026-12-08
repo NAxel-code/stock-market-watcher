@@ -26,6 +26,7 @@ export interface StockQuote {
   distance_from_52w_high?: number
   distance_from_52w_low?: number
   sparkline_7d?: number[]
+  change_7d_percent?: number | null
 }
 
 export interface HistoryPoint {
@@ -288,7 +289,7 @@ export interface MarketInstrument {
 export interface YieldCurvePoint {
   tenor: string
   yield_rate: number
-  change_bps: number
+  change_bps: number | null
   country: 'US' | 'SG' | 'ID' | string
   source: string
 }
@@ -359,10 +360,10 @@ export interface PortfolioAllocationBreakdown {
 }
 
 export interface PortfolioRiskMetrics {
-  portfolio_beta: number
-  annualized_volatility: number
-  max_drawdown: number
-  sharpe_ratio: number
+  portfolio_beta: number | null
+  annualized_volatility: number | null
+  max_drawdown: number | null
+  sharpe_ratio: number | null
   position_cap_warnings: string[]
 }
 
@@ -379,7 +380,11 @@ export interface PortfolioAnalysisResponse {
   holdings: HoldingPerformance[]
   allocation: PortfolioAllocationBreakdown
   risk: PortfolioRiskMetrics
-  benchmark_comparison: Record<string, number>
+  benchmark_comparison: Record<string, number | null>
+  market?: string | null
+  market_value_base?: number | null
+  market_weight_percent?: number | null
+  cost_fx_note?: string | null
 }
 
 export interface AuthUserProfile {
@@ -457,7 +462,7 @@ export interface NewsFeedResponse {
     title: string
     link: string
     source: string
-    published_at: string
+    published_at: string | null
     published_display: string
     tags: string[]
     market?: 'US' | 'SGX' | 'IDX'
@@ -561,7 +566,7 @@ export interface MoversResponse {
 
 export interface SectorRow {
   sector: string
-  avg_change_percent: number
+  avg_change_percent: number | null
   count: number
   best?: string | null
   worst?: string | null
