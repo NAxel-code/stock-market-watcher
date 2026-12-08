@@ -278,6 +278,8 @@ def profile(code: str, on: date | None = None) -> dict:
         "sessions_source": p["sessions_source"],
         "settlement": p["settlement"],
         "price_limits": p["price_limits"],
+        # P6: yesterday's sessions too, so a ruler over the SGT day can draw a US session that ends after midnight SGT
+        "previous_day": trading_day(key, today - timedelta(days=1)),
         "today": trading_day(key, today),
         "next_7_days": [trading_day(key, today + timedelta(days=i)) for i in range(1, 8)],
         "holidays": holidays(key),

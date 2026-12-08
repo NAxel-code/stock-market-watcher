@@ -90,3 +90,12 @@ def test_markets_endpoints(client: TestClient) -> None:
     assert any(h["date"] == "2027-02-08" for h in sgx["holidays"])
     assert client.get("/api/v1/markets/JPX").status_code == 404
     assert client.get("/api/v1/markets/SGX", params={"date": "not-a-date"}).status_code == 422
+
+
+def test_profile_has_the_previous_day_for_sessions_past_midnight_sgt() -> None:
+    p = market_profiles.profile("US", on=date(2026, 12, 8))  # Tuesday in New York
+    prev = p["previous_day"]
+    assert prev["date"] == "2026-12-07" and prev["is_trading_day"]
+    # Monday's NYSE session runs 22:30 Mon to 05:00 Tue SGT: it ends inside Tuesday's SGT day
+    assert prev["sessions"][-1]["end_sgt"].startswith("2026-12-08T05:00")
+
