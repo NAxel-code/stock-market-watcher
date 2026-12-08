@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { DenoisedCorrelationHeatmap } from '@/components/features/DenoisedCorrelationHeatmap'
-import { Change, LayerHeader, LoadingRows, Panel, RangeBar } from '@/components/layers/shared'
+import { Change, ErrorState, LayerHeader, LoadingRows, Panel, RangeBar } from '@/components/layers/shared'
 import { deleteAlert, fetchBatchQuotes } from '@/lib/api'
 import { formatCurrency, getStockCurrency } from '@/lib/formatters'
 import { MARKETS, MARKET_META, getTickerMarket, tickerInLayer, type Layer, type Market } from '@/lib/markets'
@@ -13,6 +13,7 @@ import type { StockQuote } from '@/types/stock'
 import { useUIStore } from '@/stores/useUIStore'
 
 function WatchRows({ tickers, quotes, onRemove }: { tickers: string[]; quotes: Map<string, StockQuote>; onRemove: (t: string) => void }) {
+  // Rows render only once the quotes request answered, so a ticker missing from the answer had no quote from the API.
   const language = useUIStore((s) => s.language)
   const isId = language === 'id'
   return (
@@ -38,7 +39,9 @@ function WatchRows({ tickers, quotes, onRemove }: { tickers: string[]; quotes: M
                     {t.replace(/\.(JK|SI)$/, '')}
                   </Link>
                 </td>
-                <td className="max-w-[240px] truncate py-2 pr-3 text-[#a1a1aa]">{q?.company_name ?? '—'}</td>
+                <td className="max-w-[240px] truncate py-2 pr-3 text-[#a1a1aa]">
+                  {q ? q.company_name : isId ? 'Belum terhubung · API tidak mengirim kutipan' : 'Not connected · No quote from the API'}
+                </td>
                 <td className="py-2 pr-3 text-right font-mono tabular-nums text-[#e4e4e7]">
                   {q ? formatCurrency(q.current_price, getStockCurrency(q)) : '—'}
                 </td>
@@ -72,7 +75,7 @@ export function WatchlistPage({ layer }: { layer: Layer }) {
   const isId = language === 'id'
   const tickers = watchlist.filter((t) => tickerInLayer(t, layer))
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['quotes', 'batch', 'layer-watchlist', tickers.join(',')],
     queryFn: () => fetchBatchQuotes(tickers.slice(0, 60)),
     enabled: tickers.length > 0,
@@ -87,10 +90,12 @@ export function WatchlistPage({ layer }: { layer: Layer }) {
     toast.success(isId ? `${t} dihapus dari watchlist` : `${t} removed from watchlist`)
   }
   const handleDeleteAlert = async (id: string) => {
+    // Alerts live on the server; one it did not delete is still being checked there, so it stays listed.
     try {
       await deleteAlert(id)
-    } catch {
-      // Local-only alert or offline: still drop it from the list.
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : isId ? 'Alert gagal dihapus' : 'Alert could not be deleted')
+      return
     }
     removeAlert(id)
   }
@@ -128,7 +133,13 @@ export function WatchlistPage({ layer }: { layer: Layer }) {
           ) : (
             groups.map((g) => (
               <Panel key={g.key} title={g.title}>
-                {isLoading ? <LoadingRows rows={Math.min(g.tickers.length, 6)} /> : <WatchRows tickers={g.tickers} quotes={quotes} onRemove={handleRemove} />}
+                {isError ? (
+                  <ErrorState onRetry={() => refetch()} />
+                ) : isLoading ? (
+                  <LoadingRows rows={Math.min(g.tickers.length, 6)} />
+                ) : (
+                  <WatchRows tickers={g.tickers} quotes={quotes} onRemove={handleRemove} />
+                )}
               </Panel>
             ))
           )}
@@ -145,7 +156,7 @@ export function WatchlistPage({ layer }: { layer: Layer }) {
                 <li key={a.id} className="flex items-center justify-between gap-2 py-2">
                   <span className="font-mono font-semibold text-[#f4f4f5]">{a.ticker.replace(/\.(JK|SI)$/, '')}</span>
                   <span className="flex-1 text-[#a1a1aa]">
-                    {a.condition === 'ABOVE' ? '≥' : '≤'} {a.target_price}
+                    {a.condition === 'ABOVE' ? '≥' : '≤'} {formatCurrency(a.target_price, getStockCurrency(a.ticker))}
                   </span>
                   <button
                     type="button"
@@ -162,14 +173,8 @@ export function WatchlistPage({ layer }: { layer: Layer }) {
         </Panel>
       </div>
 
-      {tickers.length >= 2 && (
-        <Panel
-          eyebrow={isId ? 'Korelasi mingguan, derau dibersihkan (RMT)' : 'Weekly correlation, noise removed (RMT)'}
-          title={isId ? 'Matriks korelasi' : 'Correlation matrix'}
-        >
-          <DenoisedCorrelationHeatmap initialTickers={tickers.slice(0, 8)} />
-        </Panel>
-      )}
+      {/* The heatmap is its own card and shows the frequency and view the API used. */}
+      {tickers.length >= 2 && <DenoisedCorrelationHeatmap initialTickers={tickers.slice(0, 8)} />}
     </div>
   )
 }

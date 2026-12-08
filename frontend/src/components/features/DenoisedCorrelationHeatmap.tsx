@@ -54,7 +54,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
     return source.slice(0, 8)
   }, [preset, initialTickers, watchlist, registry])
 
-  const { data, isLoading, isError, refetch, isFetching } = useWatchlistCorrelation(activeTickers)
+  const { data, error, isLoading, isError, refetch, isFetching } = useWatchlistCorrelation(activeTickers)
 
   const tickers = data?.tickers ?? activeTickers
   const matrix = viewMode === 'denoised' ? data?.denoised_correlation : data?.raw_correlation
@@ -200,7 +200,10 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
             </div>
           ) : isError || !matrix || matrix.length === 0 ? (
             <div className="py-8 text-center text-xs text-zinc-400 space-y-2">
-              <p>Unable to calculate correlation matrix for selected universe.</p>
+              <p>
+                Unable to calculate correlation matrix for selected universe.
+                {error?.message ? ` ${error.message}` : ''}
+              </p>
               <button
                 onClick={() => refetch()}
                 className="text-xs text-blue-400 hover:underline"
