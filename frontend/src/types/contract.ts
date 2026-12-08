@@ -55,4 +55,7 @@ export const contract = {
   filings: covers<Ui.StockFilings, Api.StockFilingsResponse>(true),
   sleeve: covers<Ui.PortfolioSleeve, Api.PortfolioSleeve>(true),
   performancePoint: covers<Ui.PerformancePoint, Api.PerformancePoint>(true),
+  calendarEvent: covers<Ui.CalendarEvent, Api.CalendarEvent>(true),
+  quarterTracker: covers<Ui.QuarterTracker, Api.QuarterTracker>(true),
+  calendar: covers<Ui.CalendarEventsResponse, Api.CalendarEventsResponse>(true),
 }

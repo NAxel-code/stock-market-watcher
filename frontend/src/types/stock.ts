@@ -599,28 +599,34 @@ export interface NewsFeedResponse {
   }>
 }
 
+/** One calendar row; every event names its source (Yahoo Finance, a central bank, an exchange holiday list). */
+export interface CalendarEvent {
+  date_iso: string
+  datetime_iso?: string | null
+  date_label: string
+  days_away: number
+  market: 'US' | 'SGX' | 'IDX'
+  type: 'EARNINGS' | 'DIVIDEND' | 'MACRO' | 'HOLIDAY'
+  ticker: string | null
+  event: string
+  status: 'CONFIRMED' | 'EST.'
+  source: string
+  source_url?: string | null
+}
+
+export interface QuarterTracker {
+  quarter_label: string
+  day_of_quarter: number
+  total_days: number
+  days_left: number
+  progress_pct: number
+}
+
 export interface CalendarEventsResponse {
   as_of: string
-  quarter_tracker: {
-    quarter_label: string
-    day_of_quarter: number
-    total_days: number
-    days_left: number
-    progress_pct: number
-  }
-  events: Array<{
-    date_iso: string
-    date_label: string
-    days_away: number
-    market: 'US' | 'SGX' | 'IDX' | string
-    type: string
-    ticker: string | null
-    event: string
-    status: string
-    datetime_iso?: string | null
-    source?: string
-    source_url?: string
-  }>
+  market: 'GLOBAL' | 'US' | 'SGX' | 'IDX'
+  quarter_tracker: QuarterTracker
+  events: CalendarEvent[]
 }
 
 export interface ModelsOverviewResponse {

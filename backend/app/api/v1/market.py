@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.core.security import require_admin
 from app.models.schemas import (
+    CalendarEventsResponse,
     FXRatesResponse,
     MarketsOverviewResponse,
     MarketStatusResponse,
@@ -91,9 +92,9 @@ def get_news_feed(
     return intelligence.get_live_news_feed(lens=lens, market=parse_market(market))
 
 
-@router.get("/calendar")
+@router.get("/calendar", response_model=CalendarEventsResponse)
 def get_calendar_events(response: Response, market: str = MARKET_QUERY):
-    """Live Quarter Tracker and upcoming corporate earnings & ex-dividend dates."""
+    """Quarter tracker and upcoming earnings, ex-dividend, macro and exchange-holiday dates, each with its source."""
     response.headers["Cache-Control"] = "public, max-age=600, s-maxage=600"
     return intelligence.get_live_calendar_events(market=parse_market(market))
 

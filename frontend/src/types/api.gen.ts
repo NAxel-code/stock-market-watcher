@@ -86,6 +86,27 @@ export interface BacktestTradeRecord {
   exit_reason: string
 }
 
+export interface CalendarEvent {
+  date_iso: string
+  datetime_iso?: string | null
+  date_label: string
+  days_away: number
+  market: "US" | "SGX" | "IDX"
+  type: "EARNINGS" | "DIVIDEND" | "MACRO" | "HOLIDAY"
+  ticker?: string | null
+  event: string
+  status: "CONFIRMED" | "EST."
+  source: string
+  source_url?: string | null
+}
+
+export interface CalendarEventsResponse {
+  as_of: string
+  market: "GLOBAL" | "US" | "SGX" | "IDX"
+  quarter_tracker: QuarterTracker
+  events: CalendarEvent[]
+}
+
 export interface CompanyQuarter {
   period_end: string
   revenue?: number | null
@@ -346,6 +367,14 @@ export interface PriceAlertResponse {
   triggered_at?: string | null
   triggered_price?: number | null
   message?: string | null
+}
+
+export interface QuarterTracker {
+  quarter_label: string
+  day_of_quarter: number
+  total_days: number
+  days_left: number
+  progress_pct: number
 }
 
 export interface RelativeStrengthMetrics {

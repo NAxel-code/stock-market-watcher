@@ -70,6 +70,7 @@ def test_market_calendar_endpoint(client) -> None:
             "ticker": "NVDA",
             "event": "NVDA Ex-Dividend Date",
             "status": "CONFIRMED",
+            "source": "Yahoo Finance",
         }
     ]
     with patch("app.services.intelligence._fetch_ticker_calendar", return_value=sample_events):

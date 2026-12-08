@@ -440,14 +440,17 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
     return result
 
 
-def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
-    """Upcoming earnings and ex-dividend dates from Yahoo (B3).
+def _today_sgt() -> date:
+    return datetime.now(ZoneInfo("Asia/Singapore")).date()
+
+
+def _fetch_ticker_calendar(sym: str, market: str) -> list[dict[str, Any]]:
+    """Upcoming earnings and ex-dividend dates from Yahoo (B3), for a ticker of the given market's list.
 
     Yahoo does not say whether the company has confirmed a date, so every Yahoo date is EST.; past dates drop out.
     """
     events: list[dict[str, Any]] = []
-    today = datetime.now(ZoneInfo("Asia/Singapore")).date()
-    market = "IDX" if sym.endswith(".JK") else ("SGX" if sym.endswith(".SI") else "US")
+    today = _today_sgt()
     try:
         cal = yf.Ticker(sym).calendar or {}
         if not isinstance(cal, dict):
@@ -474,6 +477,7 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
                         "ticker": sym,
                         "event": f"{sym} Earnings Release{eps_str}",
                         "status": "EST.",
+                        "source": "Yahoo Finance",
                     })
 
         # Ex-Dividend Date
@@ -493,10 +497,38 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
                     "ticker": sym,
                     "event": f"{sym} Ex-Dividend Date",
                     "status": "EST.",
+                    "source": "Yahoo Finance",
                 })
     except Exception as exc:
         logger.debug("Calendar fetch failed for %s: %s", sym, exc)
     return events
+
+
+def _holiday_events(markets: tuple[str, ...], today: date) -> list[dict[str, Any]]:
+    """Exchange holidays from the market profiles (their one home), on or after today."""
+    from app.services import market_profiles
+
+    rows = []
+    for m in markets:
+        for h in market_profiles.holidays(m):
+            day = date.fromisoformat(h["date"])
+            if day < today:
+                continue
+            source, _, url = h["source"].partition(": https://")
+            rows.append({
+                "date_iso": h["date"],
+                "datetime_iso": None,
+                "date_label": day.strftime("%a %d %b").upper(),
+                "days_away": (day - today).days,
+                "market": m,
+                "type": "HOLIDAY",
+                "ticker": None,
+                "event": f"{m} closed: {h['name']}",
+                "status": "CONFIRMED",
+                "source": source,
+                "source_url": f"https://{url}" if url else None,
+            })
+    return rows
 
 
 def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
@@ -505,7 +537,7 @@ def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
         return _calendar_cache[market]
 
     now_sgt = datetime.now(ZoneInfo("Asia/Singapore"))
-    today = now_sgt.date()
+    today = _today_sgt()
     q_num = ((today.month - 1) // 3) + 1
     q_start_month = (q_num - 1) * 3 + 1
     q_start = date(today.year, q_start_month, 1)
@@ -519,12 +551,13 @@ def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
 
     # Bound yfinance calls: 10 names for one market, 6 per market for Global.
     per_market = 6 if market == "GLOBAL" else 10
-    watched = [t for m in markets_for(market) for t in tickers_for(m)[:per_market]]
+    watched = [(t, m) for m in markets_for(market) for t in tickers_for(m)[:per_market]]
     events: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for res in pool.map(_fetch_ticker_calendar, watched):
+        for res in pool.map(lambda tm: _fetch_ticker_calendar(*tm), watched):
             events.extend(res)
     events.extend(macro_calendar.upcoming(tuple(markets_for(market)), today))
+    events.extend(_holiday_events(markets_for(market), today))
 
     events.sort(key=lambda e: e["date_iso"])
 
