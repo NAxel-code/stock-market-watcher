@@ -95,6 +95,8 @@ export interface MarketProfile {
   timezone: string
   /** The market's benchmark index from the registry; null when none is recorded (LSE). */
   benchmark: { ticker: string; name: string } | null
+  /** P6: yesterday's sessions, for a US session that ends after midnight SGT. */
+  previous_day?: TradingDay
   today: TradingDay
   next_7_days: TradingDay[]
 }
