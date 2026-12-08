@@ -339,3 +339,11 @@ def test_cache_control_headers_on_quotes_and_history(client: TestClient) -> None
         assert res.json()["currency"] == "SGD"
         assert "max-age=30" in res.headers.get("Cache-Control", "")
 
+
+
+def test_watchlist_correlation_has_no_default_basket(client: TestClient) -> None:
+    """With fewer than two tickers the API refuses instead of correlating four typed-in IDX banks (review finding)."""
+    for tickers in ([], ["BBCA.JK"], ["AAPL", "aapl"]):
+        res = client.post("/api/v1/watchlist/correlation", json={"tickers": tickers})
+        assert res.status_code == 422, tickers
+        assert "at least two" in res.json()["detail"]

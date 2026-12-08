@@ -1129,9 +1129,10 @@ def calculate_watchlist_correlation(
     """
     from app.services import yahoo_finance as yf_service
 
-    clean_tickers = [t.strip().upper() for t in tickers if t.strip()][:16]
-    if len(clean_tickers) < 3:
-        clean_tickers = ["AAPL", "NVDA", "MSFT", "AMZN", "BBCA.JK", "BBRI.JK", "TLKM.JK", "ASII.JK"]
+    clean_tickers = list(dict.fromkeys(t.strip().upper() for t in tickers if t.strip()))[:16]
+    if len(clean_tickers) < 2:
+        # No typed-in default basket: a correlation needs the caller's own tickers.
+        raise ValueError("Correlation needs at least two different tickers")
 
     tz_buckets = {_market_timezone_bucket(t) for t in clean_tickers}
     is_mixed_tz = len(tz_buckets) > 1
