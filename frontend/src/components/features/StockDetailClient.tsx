@@ -11,9 +11,8 @@ import { MultiHorizonReturns } from '@/components/features/MultiHorizonReturns'
 import { AnalysisDeskTab } from '@/components/features/AnalysisDeskTab'
 import { CompanyDataBlocks, NextEarningsCard } from '@/components/features/CompanyData'
 import { Button } from '@/components/ui/button'
-import { formatConvertedPrice, formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
+import { formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
 import { useListingOf } from '@/lib/instruments'
-import { convertCurrency } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { TrendingUp, TrendingDown, Plus, Minus, ShieldAlert, Compass, BarChart2 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -26,28 +25,14 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   const activeTab = isAdmin ? selectedTab ?? 'desk' : 'chart'
   const { data: quote, isLoading, error } = useStockData(ticker)
   const { data: history1y } = useStockHistory(ticker, '1y')
-  const { watchlist, isInWatchlist, addToWatchlist, removeFromWatchlist, displayCurrency, fxRates, language } = useUIStore()
+  const { watchlist, isInWatchlist, addToWatchlist, removeFromWatchlist, language } = useUIStore()
   const isId = language === 'id'
   const inWatchlist = isInWatchlist(ticker)
   // S3: listing market from the registry; currency from the quote itself
   const listing = useListingOf()(ticker)
   const isIdx = listing?.market === 'IDX'
+  // P3: a stock page is in its listing currency only; the totals currency is for portfolio totals, not prices.
   const stockCurrency = quote ? quote.currency.toUpperCase() : listing?.currency ?? ''
-
-  const isConverted = displayCurrency !== 'NATIVE' && displayCurrency !== stockCurrency
-  const convertedAmount = isConverted && quote
-    ? convertCurrency(quote.current_price, stockCurrency, displayCurrency, fxRates)
-    : null
-  const convertedPriceStr = convertedAmount !== null && isConverted
-    ? formatConvertedPrice(convertedAmount, displayCurrency)
-    : null
-  const wantedCurrency = displayCurrency === 'NATIVE' ? stockCurrency : displayCurrency
-  // S1: without a rate from the API the price stays in its listing currency, labelled as such (never a
-  // native number under another currency's symbol), and the header says the conversion is missing.
-  const fxGap = wantedCurrency !== stockCurrency && convertCurrency(1, stockCurrency, wantedCurrency, fxRates) === null
-  const activeCurrency = fxGap ? stockCurrency : wantedCurrency
-  const toDisplay = (amt: number) =>
-    activeCurrency === stockCurrency ? amt : convertCurrency(amt, stockCurrency, activeCurrency, fxRates) ?? amt
 
   const handleWatchlistToggle = () => {
     if (inWatchlist) {
@@ -162,15 +147,10 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
             </span>
           </div>
           <div className="text-2xl font-bold text-[#f4f4f5]">
-            {formatCurrency(toDisplay(quote.current_price), activeCurrency)}
+            {formatCurrency(quote.current_price, stockCurrency)}
           </div>
-          {fxGap && (
-            <div className="text-[10px] text-[#71717a] mt-0.5">
-              {isId ? `Kurs ${stockCurrency}/${wantedCurrency} belum terhubung` : `${stockCurrency}/${wantedCurrency} rate not connected`}
-            </div>
-          )}
           <div className="text-[10px] text-[#71717a] mt-1">
-            {isId ? 'Tutup sblm' : 'Prev close'} {formatCurrency(toDisplay(quote.previous_close || (quote.current_price - quote.change)), activeCurrency)}
+            {isId ? 'Tutup sblm' : 'Prev close'} {formatCurrency(quote.previous_close || (quote.current_price - quote.change), stockCurrency)}
           </div>
         </div>
 
@@ -182,7 +162,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           <div className="text-[10px] text-[#71717a] mt-1">
             52W{' '}
             {quote.fifty_two_week_low && quote.fifty_two_week_high
-              ? `${formatCurrency(toDisplay(quote.fifty_two_week_low), activeCurrency)} – ${formatCurrency(toDisplay(quote.fifty_two_week_high), activeCurrency)}`
+              ? `${formatCurrency(quote.fifty_two_week_low, stockCurrency)} – ${formatCurrency(quote.fifty_two_week_high, stockCurrency)}`
               : '—'}
           </div>
         </div>
@@ -190,7 +170,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
         <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
           <div className="text-[#71717a] text-[10px] font-semibold mb-1">{isId ? 'KAPITALISASI PASAR' : 'MARKET CAP'}</div>
           <div className="text-2xl font-bold text-[#f4f4f5]">
-            {formatMarketCap(quote.market_cap ? toDisplay(quote.market_cap) : undefined, activeCurrency)}
+            {formatMarketCap(quote.market_cap, stockCurrency)}
           </div>
           <div className="text-[10px] text-[#71717a] mt-1">
             Volume {quote.volume ? formatVolume(quote.volume) : '—'}
@@ -207,11 +187,6 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
             <div className="text-4xl font-bold font-mono tabular-nums tracking-tight text-[#f4f4f5]">
               {formatCurrency(quote.current_price, stockCurrency)}
             </div>
-            {convertedPriceStr && (
-              <span className="text-base font-mono font-medium text-[#a1a1aa] tracking-tight bg-[#141418] px-2.5 py-0.5 rounded border border-[#222226]">
-                {convertedPriceStr}
-              </span>
-            )}
             <span
               className="text-[10px] font-bold px-2 py-0.5 rounded border border-[#27272a] bg-[#141418] text-[#a1a1aa] font-mono tracking-wider uppercase"
               title={`Currency: ${stockCurrency}`}

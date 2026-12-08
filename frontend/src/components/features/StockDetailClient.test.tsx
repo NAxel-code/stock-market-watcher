@@ -137,3 +137,20 @@ describe('P1: company blocks come from the API for this ticker', () => {
     expect(screen.getByText(/The API did not answer/)).toBeInTheDocument()
   })
 })
+
+describe('P3: the stock page stays in the listing currency', () => {
+  beforeEach(() => {
+    companyData.results = notConnected('n/a')
+    companyData.news = notConnected('n/a')
+    companyData.filings = notConnected('n/a')
+  })
+
+  it('shows BBCA in rupiah even when the totals currency is SGD and a rate is known', () => {
+    useUIStore.setState({ user: null, displayCurrency: 'SGD', fxRates: { 'USD/IDR': 16000, 'USD/SGD': 1.3 }, language: 'en' })
+    const { container } = render(<StockDetailClient ticker="BBCA.JK" />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('Rp 5,950')
+    expect(text).not.toContain('S$')
+    expect(text).not.toContain('≈')
+  })
+})
