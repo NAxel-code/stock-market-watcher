@@ -20,8 +20,11 @@ import type {
   ScreenerResponse,
   SectorsResponse,
   StockDeskResponse,
+  StockFilings,
   StockHistory,
+  StockNews,
   StockQuote,
+  StockResults,
   StockSearchResult,
   WatchlistCorrelationResponse,
   WatchlistStateResponse,
@@ -106,6 +109,15 @@ export const fetchStockQuote = (ticker: string): Promise<StockQuote> =>
 
 export const fetchStockHistory = (ticker: string, period: Period): Promise<StockHistory> =>
   apiFetch<StockHistory>(`/api/v1/stocks/${encodeURIComponent(ticker)}/history?period=${period}`)
+
+export const fetchStockResults = (ticker: string): Promise<StockResults> =>
+  apiFetch<StockResults>(`/api/v1/stocks/${encodeURIComponent(ticker)}/results`)
+
+export const fetchStockNews = (ticker: string): Promise<StockNews> =>
+  apiFetch<StockNews>(`/api/v1/stocks/${encodeURIComponent(ticker)}/news`)
+
+export const fetchStockFilings = (ticker: string): Promise<StockFilings> =>
+  apiFetch<StockFilings>(`/api/v1/stocks/${encodeURIComponent(ticker)}/filings`)
 
 export const fetchStockDesk = (ticker: string): Promise<StockDeskResponse> =>
   apiFetch<StockDeskResponse>(`/api/v1/stocks/${encodeURIComponent(ticker)}/desk`)

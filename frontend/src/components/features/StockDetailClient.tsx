@@ -9,6 +9,7 @@ import { FiftyTwoWeekRangeBar } from '@/components/features/FiftyTwoWeekRangeBar
 import { PriceAlertDialog } from '@/components/features/PriceAlertDialog'
 import { MultiHorizonReturns } from '@/components/features/MultiHorizonReturns'
 import { AnalysisDeskTab } from '@/components/features/AnalysisDeskTab'
+import { CompanyDataBlocks, NextEarningsCard } from '@/components/features/CompanyData'
 import { Button } from '@/components/ui/button'
 import { formatConvertedPrice, formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
 import { useListingOf } from '@/lib/instruments'
@@ -196,15 +197,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           </div>
         </div>
 
-        <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3">
-          <div className="flex items-center justify-between text-xs mb-1">
-            <span className="text-[#71717a] text-[10px] font-semibold">{isId ? 'LABA BERIKUTNYA' : 'NEXT EARNINGS'}</span>
-          </div>
-          <div className="text-2xl font-bold text-[#52525b]">—</div>
-          <div className="text-[10px] text-[#71717a] mt-1">
-            {isId ? 'Belum terhubung' : 'Not connected yet'}
-          </div>
-        </div>
+        <NextEarningsCard ticker={quote.ticker} isId={isId} />
       </div>
 
       {/* Price & Auto Rejection Bands */}
@@ -365,7 +358,6 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
       )}
 
 
-      {/* Company data has no source yet (P1): shown as not connected, never typed in. */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 font-mono">
         {/* Column 1: Key Stats */}
         <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-2 text-xs">
@@ -386,19 +378,10 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
             <span className="text-[#71717a]">—</span>
           </div>
         </div>
-
-        <div className="lg:col-span-2 bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-2 text-xs">
-          <div className="pb-1.5 border-b border-[#222226]">
-            <div className="text-[10px] uppercase text-[#71717a]">{isId ? 'DATA PERUSAHAAN' : 'COMPANY DATA'}</div>
-            <h3 className="font-bold text-[#f4f4f5]">{isId ? 'Belum terhubung' : 'Not connected yet'}</h3>
-          </div>
-          <p className="text-[#a1a1aa] leading-relaxed">
-            {isId
-              ? 'Laporan keuangan, panduan, dividen, filing, berita per saham, dan jadwal laba berikutnya untuk saham ini belum punya sumber data. Bagian ini tampil lagi setelah sumbernya terhubung.'
-              : "Results, guidance, dividend, filings, per-stock news and the next earnings date don't have a data source for this stock yet. They come back once a source is connected."}
-          </p>
-        </div>
       </div>
+
+      {/* P1: company blocks wired to their own sources; a block without one says why */}
+      <CompanyDataBlocks ticker={quote.ticker} isId={isId} />
     </div>
   )
 }
