@@ -16,7 +16,7 @@ export function NewsPage({ layer }: { layer: Layer }) {
   const { language } = useUIStore()
   const isId = language === 'id'
 
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+  const { data, error, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['news-feed', layer, lens],
     queryFn: () => fetchNewsFeed(lens, layerApiParam(layer)),
     staleTime: 180_000,
@@ -76,12 +76,25 @@ export function NewsPage({ layer }: { layer: Layer }) {
       {isError && (
         <div className="p-4 rounded border border-red-900/40 bg-[#0f0f12] text-xs text-red-400 flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>Unable to reach live RSS news feeds right now.</span>
+          <span>
+            {isId ? 'Belum terhubung' : 'Not connected'} · {error instanceof Error ? error.message : isId ? 'API tidak menjawab' : 'the API did not answer'}
+          </span>
+        </div>
+      )}
+
+      {data && data.unavailable_feeds.length > 0 && (
+        <div className="text-[11px] text-[#a1a1aa]">
+          {`${isId ? 'Belum terhubung' : 'Not connected'} · ${data.unavailable_feeds.map((f) => `${f.source} (${f.reason})`).join(', ')}`}
+          {isId ? ' — berita dari feed ini tidak ada di daftar.' : ' — headlines from these feeds are missing.'}
         </div>
       )}
 
       {isLoading ? (
-        <div className="py-16 text-center text-xs text-[#71717a]">Fetching live headlines from Yahoo Finance, CNBC &amp; Google News...</div>
+        <div className="py-16 text-center text-xs text-[#71717a]">{isId ? 'Memuat…' : 'Loading…'}</div>
+      ) : data && data.articles.length === 0 ? (
+        <div className="py-16 text-center text-xs text-[#71717a]">
+          {isId ? 'Belum ada berita untuk topik ini.' : 'No headlines for this topic right now.'}
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {(data?.articles ?? []).map((article, idx) => (
