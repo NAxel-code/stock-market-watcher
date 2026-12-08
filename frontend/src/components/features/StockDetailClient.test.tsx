@@ -154,3 +154,20 @@ describe('P3: the stock page stays in the listing currency', () => {
     expect(text).not.toContain('≈')
   })
 })
+
+describe('P8: the stock page shows the price once', () => {
+  beforeEach(() => {
+    useUIStore.setState({ user: null, displayCurrency: 'NATIVE', language: 'en' })
+    companyData.results = notConnected('n/a')
+    companyData.news = notConnected('n/a')
+    companyData.filings = notConnected('n/a')
+  })
+
+  it('has one last price, with the previous close beside it', () => {
+    const { container } = render(<StockDetailClient ticker="BBCA.JK" />)
+    const text = container.textContent ?? ''
+    expect(text.split('Rp 5,950').length - 1).toBe(1)
+    expect(text).toContain('Prev close Rp 6,000')
+    expect(screen.queryByText('LAST')).toBeNull()
+  })
+})
