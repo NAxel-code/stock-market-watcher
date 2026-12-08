@@ -10,13 +10,14 @@ import { formatEventTitle } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { layerApiParam, type Layer } from '@/lib/markets'
 import { layerEyebrow } from '@/components/layers/shared'
+import type { CalendarEvent } from '@/types/stock'
 
 export function CalendarPage({ layer }: { layer: Layer }) {
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'EARNINGS' | 'DIVIDEND' | 'MACRO'>('ALL')
+  const [typeFilter, setTypeFilter] = useState<'ALL' | CalendarEvent['type']>('ALL')
   const { language } = useUIStore()
   const isId = language === 'id'
 
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+  const { data, error, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['calendar-events', layer],
     queryFn: () => fetchCalendarEvents(layerApiParam(layer)),
     staleTime: 600_000,
@@ -74,7 +75,9 @@ export function CalendarPage({ layer }: { layer: Layer }) {
       {isError && (
         <div className="p-4 rounded border border-red-900/40 bg-[#0f0f12] text-xs text-red-400 flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>Failed to fetch live corporate calendar events.</span>
+          <span>
+            {isId ? 'Belum terhubung' : 'Not connected'} · {error instanceof Error ? error.message : isId ? 'API tidak menjawab' : 'the API did not answer'}
+          </span>
         </div>
       )}
 
@@ -82,15 +85,15 @@ export function CalendarPage({ layer }: { layer: Layer }) {
       <div className="bg-[#0f0f12] border border-[#222226] rounded-md p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-[#222226]">
           <div>
-            <div className="text-[10px] uppercase text-[#71717a]">YFINANCE CORPORATE CALENDAR</div>
+            <div className="text-[10px] uppercase text-[#71717a]">{isId ? 'SUMBER DI SETIAP BARIS' : 'SOURCE ON EVERY ROW'}</div>
             <h2 className="text-sm font-bold text-[#f4f4f5]">
-              {isId ? 'Jadwal Laba & Dividen' : 'Upcoming Earnings & Ex-Dividends'}
+              {isId ? 'Laba, dividen, makro & libur bursa' : 'Earnings, dividends, macro & exchange holidays'}
             </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <div className="flex items-center gap-1">
-              {(['ALL', 'EARNINGS', 'DIVIDEND', 'MACRO'] as const).map((cat) => (
+              {(['ALL', 'EARNINGS', 'DIVIDEND', 'MACRO', 'HOLIDAY'] as const).map((cat) => (
                 <button
                   key={cat}
                   type="button"
@@ -110,9 +113,11 @@ export function CalendarPage({ layer }: { layer: Layer }) {
         </div>
 
         {isLoading ? (
-          <div className="py-12 text-center text-xs text-[#71717a]">Loading live corporate events...</div>
-        ) : filteredEvents.length === 0 ? (
-          <div className="py-8 text-center text-xs text-[#71717a]">No matching corporate events in current window.</div>
+          <div className="py-12 text-center text-xs text-[#71717a]">{isId ? 'Memuat…' : 'Loading…'}</div>
+        ) : !data ? null : filteredEvents.length === 0 ? (
+          <div className="py-8 text-center text-xs text-[#71717a]">
+            {isId ? 'Tidak ada event jenis ini yang akan datang.' : 'No upcoming events of this type.'}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs font-mono">
@@ -123,6 +128,7 @@ export function CalendarPage({ layer }: { layer: Layer }) {
                   {layer === 'global' && <th className="py-2 font-normal">MKT</th>}
                   <th className="py-2 font-normal">TYPE</th>
                   <th className="py-2 font-normal">EVENT</th>
+                  <th className="py-2 font-normal">SOURCE</th>
                   <th className="py-2 text-right font-normal">STATUS</th>
                 </tr>
               </thead>
@@ -147,12 +153,25 @@ export function CalendarPage({ layer }: { layer: Layer }) {
                           {formatEventTitle(ev)}
                         </Link>
                       ) : (
-                        <a href={ev.source_url} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                          {ev.event}
-                        </a>
+                        ev.event
                       )}
                     </td>
-                    <td className="py-2.5 text-right text-[10px] font-bold text-emerald-400 whitespace-nowrap">
+                    <td className="py-2.5 pr-3 text-[10px] text-[#71717a]">
+                      {ev.source_url ? (
+                        <a href={ev.source_url} target="_blank" rel="noopener noreferrer" className="hover:text-[#f4f4f5] hover:underline">
+                          {ev.source}
+                        </a>
+                      ) : (
+                        ev.source
+                      )}
+                    </td>
+                    <td
+                      className={cn(
+                        'py-2.5 text-right text-[10px] font-bold whitespace-nowrap',
+                        ev.status === 'CONFIRMED' ? 'text-emerald-400' : 'text-amber-400'
+                      )}
+                      title={ev.status === 'EST.' ? (isId ? 'Perkiraan, belum dikonfirmasi sumbernya' : 'Estimate, not confirmed by the source') : undefined}
+                    >
                       {ev.status}
                     </td>
                   </tr>

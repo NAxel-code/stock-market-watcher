@@ -70,7 +70,7 @@ function UpcomingEvents({ layer }: { layer: Layer }) {
   const events = (data?.events ?? []).filter((e) => e.days_away >= 0).slice(0, 6)
   return (
     <Panel
-      eyebrow={isId ? 'Earnings & dividen' : 'Earnings & dividends'}
+      eyebrow={isId ? 'Laba, dividen, makro & libur bursa' : 'Earnings, dividends, macro & holidays'}
       title={isId ? 'Akan datang' : 'Coming up'}
       right={
         <Link href={layerHref(layer, 'calendar')} className="text-xs text-[#a1a1aa] hover:text-[#f4f4f5] hover:underline">
@@ -85,7 +85,7 @@ function UpcomingEvents({ layer }: { layer: Layer }) {
       ) : (
         <ul className="divide-y divide-[#16161a] text-[13px]">
           {events.map((e) => (
-            <li key={`${e.ticker}-${e.type}-${e.date_iso}`} className="flex items-baseline justify-between gap-3 py-2">
+            <li key={`${e.market}-${e.ticker}-${e.type}-${e.date_iso}`} className="flex items-baseline justify-between gap-3 py-2">
               <span className="w-24 shrink-0 font-mono text-xs text-[#a1a1aa]">{e.date_label}</span>
               <span className="flex-1 truncate text-[#e4e4e7]">{formatEventTitle(e)}</span>
               <span className="font-mono text-[10px] text-[#71717a]">{e.status}</span>
