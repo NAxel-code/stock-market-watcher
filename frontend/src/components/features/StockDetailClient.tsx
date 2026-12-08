@@ -10,8 +10,9 @@ import { PriceAlertDialog } from '@/components/features/PriceAlertDialog'
 import { MultiHorizonReturns } from '@/components/features/MultiHorizonReturns'
 import { AnalysisDeskTab } from '@/components/features/AnalysisDeskTab'
 import { Button } from '@/components/ui/button'
-import { formatCurrency, formatPercent, formatMarketCap, formatVolume, isIdxTicker, getStockCurrency } from '@/lib/formatters'
-import { convertCurrency, formatConvertedPrice } from '@/lib/currency'
+import { formatConvertedPrice, formatCurrency, formatPercent, formatMarketCap, formatVolume } from '@/lib/formatters'
+import { useListingOf } from '@/lib/instruments'
+import { convertCurrency } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { TrendingUp, TrendingDown, Plus, Minus, ShieldAlert, Compass, BarChart2 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -24,11 +25,13 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   const activeTab = isAdmin ? selectedTab ?? 'desk' : 'chart'
   const { data: quote, isLoading, error } = useStockData(ticker)
   const { data: history1y } = useStockHistory(ticker, '1y')
-  const { isInWatchlist, addToWatchlist, removeFromWatchlist, displayCurrency, fxRates, language } = useUIStore()
+  const { watchlist, isInWatchlist, addToWatchlist, removeFromWatchlist, displayCurrency, fxRates, language } = useUIStore()
   const isId = language === 'id'
   const inWatchlist = isInWatchlist(ticker)
-  const isIdx = isIdxTicker(ticker) || Boolean(quote?.is_idx)
-  const stockCurrency = quote ? getStockCurrency(quote) : (isIdx ? 'IDR' : ticker.endsWith('.SI') ? 'SGD' : 'USD')
+  // S3: listing market from the registry; currency from the quote itself
+  const listing = useListingOf()(ticker)
+  const isIdx = listing?.market === 'IDX'
+  const stockCurrency = quote ? quote.currency.toUpperCase() : listing?.currency ?? ''
 
   const isConverted = displayCurrency !== 'NATIVE' && displayCurrency !== stockCurrency
   const convertedAmount = isConverted && quote
@@ -37,11 +40,13 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
   const convertedPriceStr = convertedAmount !== null && isConverted
     ? formatConvertedPrice(convertedAmount, displayCurrency)
     : null
-  const activeCurrency = displayCurrency === 'NATIVE' ? stockCurrency : displayCurrency
+  const wantedCurrency = displayCurrency === 'NATIVE' ? stockCurrency : displayCurrency
+  // S1: without a rate from the API the price stays in its listing currency, labelled as such (never a
+  // native number under another currency's symbol), and the header says the conversion is missing.
+  const fxGap = wantedCurrency !== stockCurrency && convertCurrency(1, stockCurrency, wantedCurrency, fxRates) === null
+  const activeCurrency = fxGap ? stockCurrency : wantedCurrency
   const toDisplay = (amt: number) =>
-    activeCurrency === stockCurrency
-      ? amt
-      : convertCurrency(amt, stockCurrency, activeCurrency, fxRates) ?? amt
+    activeCurrency === stockCurrency ? amt : convertCurrency(amt, stockCurrency, activeCurrency, fxRates) ?? amt
 
   const handleWatchlistToggle = () => {
     if (inWatchlist) {
@@ -90,8 +95,9 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
       {/* Recent Tickers Breadcrumbs & Subtitle (Page 4) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#222226] pb-2">
         <div className="flex items-center gap-2 text-xs">
-          <span className="font-bold text-[#71717a]">RECENT:</span>
-          {['NVDA', 'MSFT', 'D05.SI', 'BBCA.JK'].map((rec) => (
+          {/* S4: the user's own watchlist, not a typed-in "recent" list */}
+          <span className="font-bold text-[#71717a]">{isId ? 'DAFTAR PANTAU:' : 'WATCHLIST:'}</span>
+          {watchlist.slice(0, 4).map((rec) => (
             <a
               key={rec}
               href={`/stocks/${rec}`}
@@ -107,7 +113,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           ))}
         </div>
         <div className="text-[10px] uppercase tracking-wider text-[#71717a]">
-          {(isIdx ? 'JKT' : (quote.ticker.endsWith('.SI') ? 'SGX' : 'NASDAQ'))} / {stockCurrency} / {quote.sector || 'TECHNOLOGY · SEMICONDUCTORS'}
+          {listing?.market ?? '—'} / {stockCurrency}{quote.sector ? ` / ${quote.sector}` : ''}
         </div>
       </div>
 
@@ -157,6 +163,11 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
           <div className="text-2xl font-bold text-[#f4f4f5]">
             {formatCurrency(toDisplay(quote.current_price), activeCurrency)}
           </div>
+          {fxGap && (
+            <div className="text-[10px] text-[#71717a] mt-0.5">
+              {isId ? `Kurs ${stockCurrency}/${wantedCurrency} belum terhubung` : `${stockCurrency}/${wantedCurrency} rate not connected`}
+            </div>
+          )}
           <div className="text-[10px] text-[#71717a] mt-1">
             {isId ? 'Tutup sblm' : 'Prev close'} {formatCurrency(toDisplay(quote.previous_close || (quote.current_price - quote.change)), activeCurrency)}
           </div>
@@ -222,7 +233,9 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
                 ? 'Indonesian Rupiah (IDR / Rp)'
                 : stockCurrency === 'SGD'
                 ? 'Singapore Dollar (SGD / S$)'
-                : 'US Dollar (USD / $)'}
+                : stockCurrency === 'USD'
+                ? 'US Dollar (USD / $)'
+                : stockCurrency}
             </span>
           </div>
           <div className={cn('flex items-center gap-1.5 mt-1 text-base font-mono font-bold tabular-nums', isPositive ? 'text-emerald-400' : 'text-red-400')}>
@@ -266,7 +279,7 @@ export function StockDetailClient({ ticker }: { ticker: string }) {
               {quote.tick_size && (
                 <div>
                   <span className="text-[#71717a]">Tick: </span>
-                  <span className="tabular-nums text-[#f4f4f5]">Rp {quote.tick_size}</span>
+                  <span className="tabular-nums text-[#f4f4f5]">{formatCurrency(quote.tick_size, stockCurrency)}</span>
                 </div>
               )}
             </div>

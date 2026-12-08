@@ -77,6 +77,6 @@ describe('SearchCommand component', () => {
 
     expect(screen.getByText(/Quick FX Conversion/i)).toBeInTheDocument()
     expect(screen.getByText('1,000 USD')).toBeInTheDocument()
-    expect(screen.getByText(/Rp 16\.000\.000/i)).toBeInTheDocument()
+    expect(screen.getByText(/Rp 16,000,000/i)).toBeInTheDocument()
   })
 })

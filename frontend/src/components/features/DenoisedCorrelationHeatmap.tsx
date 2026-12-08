@@ -4,18 +4,21 @@ import React, { useState, useMemo } from 'react'
 import { Activity, Layers, RefreshCw, Info, ChevronDown, ChevronUp } from 'lucide-react'
 import { useWatchlistCorrelation } from '@/hooks/useWatchlistCorrelation'
 import { useUIStore } from '@/stores/useUIStore'
+import { bareTicker } from '@/lib/formatters'
+import { registryStocks, useInstrumentStore, type ListingMarket } from '@/lib/instruments'
 
 interface DenoisedCorrelationHeatmapProps {
   initialTickers?: string[]
 }
 
-const PRESET_POOLS = {
-  WATCHLIST: 'Active Watchlist (Top 8)',
-  US_TECH: 'US Megacaps (AAPL, MSFT, NVDA, AMZN, GOOGL, META)',
-  IDX_BANKS: 'IDX Bluechips (BBCA, BBRI, BMRI, BBNI, ASII, TLKM)',
-}
+// S4: preset universes are read from the instrument registry by market and sector, not typed in
+type PresetKey = 'WATCHLIST' | 'US_TECH' | 'IDX_BANKS'
 
-type PresetKey = keyof typeof PRESET_POOLS
+const PRESET_POOLS: Record<PresetKey, { label: string; market?: ListingMarket; sectors?: string[] }> = {
+  WATCHLIST: { label: 'Active Watchlist' },
+  US_TECH: { label: 'US Tech', market: 'US', sectors: ['Technology', 'Communication'] },
+  IDX_BANKS: { label: 'IDX Banks', market: 'IDX', sectors: ['Financials'] },
+}
 
 function getCellColor(val: number, isDiagonal: boolean): string {
   if (isDiagonal) return 'bg-[#141418] text-[#71717a]'
@@ -30,6 +33,7 @@ function getCellColor(val: number, isDiagonal: boolean): string {
 
 export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelationHeatmapProps) {
   const { watchlist } = useUIStore()
+  const registry = useInstrumentStore((s) => s.byTicker)
   const [preset, setPreset] = useState<PresetKey>('WATCHLIST')
   const [viewMode, setViewMode] = useState<'denoised' | 'raw'>('raw')
   const [isExpanded, setIsExpanded] = useState(true)
@@ -41,16 +45,14 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
   } | null>(null)
 
   const activeTickers = useMemo(() => {
-    if (preset === 'US_TECH') {
-      return ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META']
-    }
-    if (preset === 'IDX_BANKS') {
-      return ['BBCA.JK', 'BBRI.JK', 'BMRI.JK', 'BBNI.JK', 'ASII.JK', 'TLKM.JK']
+    const pool = PRESET_POOLS[preset]
+    if (pool.market) {
+      return registryStocks(registry, pool.market, pool.sectors).slice(0, 8).map((i) => i.ticker)
     }
     // Default to watchlist, limit to top 8 for clean rendering
     const source = initialTickers && initialTickers.length >= 2 ? initialTickers : watchlist
     return source.slice(0, 8)
-  }, [preset, initialTickers, watchlist])
+  }, [preset, initialTickers, watchlist, registry])
 
   const { data, isLoading, isError, refetch, isFetching } = useWatchlistCorrelation(activeTickers)
 
@@ -121,7 +123,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
                       : 'text-[#a1a1aa] hover:text-[#f4f4f5]'
                   }`}
                 >
-                  {key === 'WATCHLIST' ? 'Active Watchlist' : key === 'US_TECH' ? 'US Megacaps' : 'IDX Bluechips'}
+                  {PRESET_POOLS[key].label}
                 </button>
               ))}
             </div>
@@ -220,7 +222,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
                           key={colTicker}
                           className="p-1.5 text-center text-[10px] font-mono font-bold text-zinc-300 border-b border-zinc-800/80 min-w-[54px]"
                         >
-                          {colTicker.replace('.JK', '')}
+                          {bareTicker(colTicker)}
                         </th>
                       ))}
                     </tr>
@@ -229,7 +231,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
                     {tickers.map((rowTicker, rowIndex) => (
                       <tr key={rowTicker} className="hover:bg-zinc-800/30 transition-colors">
                         <td className="p-1.5 text-[11px] font-mono font-bold text-zinc-300 border-r border-zinc-800/60 whitespace-nowrap">
-                          {rowTicker.replace('.JK', '')}
+                          {bareTicker(rowTicker)}
                         </td>
                         {tickers.map((colTicker, colIndex) => {
                           const val = matrix[rowIndex]?.[colIndex] ?? 0

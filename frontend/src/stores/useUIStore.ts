@@ -8,27 +8,18 @@ import {
   fetchAlerts,
   fetchCloudWatchlist,
   fetchCurrentUser,
+  fetchDefaultWatchlist,
   fetchTriggeredAlerts,
   removeCloudWatchlistTicker,
   syncCloudWatchlist,
 } from '@/lib/api'
 import type { PriceAlert, UserRole } from '@/types/stock'
 import type { DisplayCurrency } from '@/lib/currency'
-import { FALLBACK_FX_RATES } from '@/lib/currency'
 import type { Language } from '@/lib/i18n'
 import { DEFAULT_LAYER, type Layer } from '@/lib/markets'
 
 export type TimezoneMode = 'LOCAL' | 'WIB' | 'SGT' | 'EST' | 'UTC'
 export type StreamConnectionStatus = 'connecting' | 'live' | 'polling'
-
-export const DEFAULT_WATCHLIST = [
-  // US Market Top Traded (16 stocks)
-  'AAPL', 'NVDA', 'MSFT', 'AMZN', 'GOOGL', 'META', 'TSLA', 'AMD',
-  'NFLX', 'JPM', 'V', 'WMT', 'DIS', 'XOM', 'JNJ', 'LLY',
-  // IDX (BEI) Top Traded & LQ45 (16 stocks)
-  'BBCA.JK', 'BBRI.JK', 'BMRI.JK', 'BBNI.JK', 'TLKM.JK', 'ASII.JK', 'GOTO.JK', 'ADRO.JK',
-  'ANTM.JK', 'BUMI.JK', 'PGAS.JK', 'PTBA.JK', 'ICBP.JK', 'INDF.JK', 'AMRT.JK', 'UNVR.JK',
-]
 
 export interface UserProfile {
   id: string
@@ -45,7 +36,9 @@ interface UIStore {
   watchlist: string[]
   addToWatchlist: (ticker: string) => Promise<void> | void
   removeFromWatchlist: (ticker: string) => Promise<void> | void
-  resetToDefaultWatchlist: () => void
+  /** True once this browser has been given the API's default list, so an emptied watchlist stays empty. */
+  watchlistSeeded: boolean
+  resetToDefaultWatchlist: () => Promise<void>
   isInWatchlist: (ticker: string) => boolean
   syncWatchlistWithCloud: () => Promise<void>
   syncAlertsWithCloud: () => Promise<void>
@@ -103,9 +96,10 @@ export const useUIStore = create<UIStore>()(
             // Ignore storage errors
           }
         }
-        set({ user })
+        // S6: the role is never taken from the caller; only /auth/me sets it (refreshUserProfile)
+        set({ user: user ? { ...user, role: undefined } : null })
         if (user && token) {
-          await Promise.all([get().syncWatchlistWithCloud(), get().syncAlertsWithCloud()])
+          await Promise.all([get().refreshUserProfile(), get().syncWatchlistWithCloud(), get().syncAlertsWithCloud()])
         }
       },
       refreshUserProfile: async () => {
@@ -130,12 +124,15 @@ export const useUIStore = create<UIStore>()(
           }
         }
       },
-      watchlist: DEFAULT_WATCHLIST,
-      resetToDefaultWatchlist: () => {
-        set({ watchlist: DEFAULT_WATCHLIST })
+      // S4: the default list is served by the API (/watchlist/default), never typed in here
+      watchlist: [],
+      watchlistSeeded: false,
+      resetToDefaultWatchlist: async () => {
+        const tickers = await fetchDefaultWatchlist()
+        set({ watchlist: tickers, watchlistSeeded: true })
         if (typeof window !== 'undefined') {
           ensureClientWorkspaceId()
-          void syncCloudWatchlist(DEFAULT_WATCHLIST).catch(() => {})
+          void syncCloudWatchlist(tickers).catch(() => {})
         }
       },
       addToWatchlist: (ticker) => {
@@ -189,6 +186,8 @@ export const useUIStore = create<UIStore>()(
             if (merged.length > cloudState.tickers.length) {
               await syncCloudWatchlist(merged).catch(() => {})
             }
+          } else if (get().watchlist.length === 0 && !get().watchlistSeeded) {
+            await get().resetToDefaultWatchlist()
           } else {
             await syncCloudWatchlist(get().watchlist).catch(() => {})
           }
@@ -256,8 +255,9 @@ export const useUIStore = create<UIStore>()(
       closeTour: () => set({ isTourActive: false }),
       displayCurrency: 'NATIVE',
       setDisplayCurrency: (displayCurrency) => set({ displayCurrency }),
-      fxRates: FALLBACK_FX_RATES,
-      setFXRates: (rates) => set((state) => ({ fxRates: { ...state.fxRates, ...rates } })),
+      // S1: the API's latest FX snapshot, replaced whole (a pair that drops out is not kept from an older one)
+      fxRates: {},
+      setFXRates: (fxRates) => set({ fxRates }),
       language: 'en',
       setLanguage: (language) => set({ language }),
       timezoneMode: 'LOCAL',
@@ -268,8 +268,10 @@ export const useUIStore = create<UIStore>()(
     {
       name: 'stockpulse-ui-store',
       partialize: (state) => ({
-        user: state.user,
+        // S6: the role is not kept in browser storage; it is read from /auth/me on every load
+        user: state.user ? { ...state.user, role: undefined } : null,
         watchlist: state.watchlist,
+        watchlistSeeded: state.watchlistSeeded,
         alerts: state.alerts,
         triggeredAlerts: state.triggeredAlerts,
         sidebarOpen: state.sidebarOpen,
@@ -282,5 +284,5 @@ export const useUIStore = create<UIStore>()(
   )
 )
 
-/** True only when the signed-in account's role is admin (missing role → not admin). */
+/** True only when /auth/me said this account is admin in this page load (missing role → not admin). */
 export const selectIsAdmin = (state: { user: UserProfile | null }): boolean => state.user?.role === 'admin'

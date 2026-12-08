@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useCallback, useSyncExternalStore } from 'react'
+import { registryStocks, useInstrumentStore } from '@/lib/instruments'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import {
@@ -65,13 +66,12 @@ const STEPS: Step[] = [
     targetId: 'tour-market-status',
     targetLabel: 'Market Status Ribbon',
     Icon: Clock,
-    headline: 'Real-time trading status for Jakarta (IDX) and New York (US)',
+    headline: 'Trading status for the US, Singapore (SGX) and Jakarta (IDX)',
     description:
-      'The top Market Status Ribbon shows live trading status with a countdown to the next opening or closing bell.',
+      'The top Market Status Ribbon shows each exchange\'s sessions for today, holidays included, as published in its trading calendar.',
     tips: [
-      'Indonesia (IDX): Session 1 (09:00 - 12:00 WIB), Session 2 (13:30 - 16:00 WIB).',
-      'US Markets (New York): 21:30 - 04:00 WIB (or 20:30 WIB during Daylight Saving Time).',
-      'Quotes auto-refresh every 1 minute during market hours and 15 minutes when closed.',
+      'On an exchange holiday, hover that market\'s status to see the holiday\'s name.',
+      'Quotes auto-refresh every 1 minute while their own market is in session and every 15 minutes when it is closed.',
     ],
     accentBg: 'from-amber-500/10 via-amber-500/5 to-transparent border-amber-500/30',
     accentIcon: 'bg-amber-600 text-white',
@@ -96,34 +96,21 @@ const STEPS: Step[] = [
   },
 ]
 
-const TICKER_CHEAT_SHEET = [
-  {
-    market: 'IDX (Indonesia)',
-    stocks: [
-      { ticker: 'BBCA.JK', name: 'Bank Central Asia', sector: 'Financials' },
-      { ticker: 'BBRI.JK', name: 'Bank Rakyat Indonesia', sector: 'Financials' },
-      { ticker: 'BMRI.JK', name: 'Bank Mandiri', sector: 'Financials' },
-      { ticker: 'TLKM.JK', name: 'Telkom Indonesia', sector: 'Telecom' },
-      { ticker: 'ASII.JK', name: 'Astra International', sector: 'Automotive' },
-      { ticker: 'ICBP.JK', name: 'Indofood CBP', sector: 'Consumer' },
-    ],
-  },
-  {
-    market: 'US (Wall Street)',
-    stocks: [
-      { ticker: 'NVDA', name: 'NVIDIA Corp', sector: 'Semiconductors' },
-      { ticker: 'AAPL', name: 'Apple Inc', sector: 'Technology' },
-      { ticker: 'MSFT', name: 'Microsoft Corp', sector: 'Software & Cloud' },
-      { ticker: 'GOOGL', name: 'Alphabet / Google', sector: 'Internet Services' },
-      { ticker: 'TSLA', name: 'Tesla Inc', sector: 'EV & Robotics' },
-      { ticker: 'AMZN', name: 'Amazon.com', sector: 'E-Commerce' },
-    ],
-  },
-]
+// S4: the cheat sheet lists registry names per market (ticker, name, sector), not a typed-in list
+const CHEAT_SHEET_MARKETS = [
+  { market: 'IDX', title: 'IDX (Indonesia)' },
+  { market: 'SGX', title: 'SGX (Singapore)' },
+  { market: 'US', title: 'US' },
+] as const
 
 const emptySubscribe = () => () => {}
 
 export function TutorialModal({ isOpen, onClose, onStartSpotlightTour }: TutorialModalProps) {
+  const registry = useInstrumentStore((s) => s.byTicker)
+  const cheatSheet = CHEAT_SHEET_MARKETS.map(({ market, title }) => ({
+    market: title,
+    stocks: registryStocks(registry, market).slice(0, 6),
+  })).filter((g) => g.stocks.length > 0)
   const router = useRouter()
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const [activeTab, setActiveTab] = useState<'tour' | 'cheatSheet'>('tour')
@@ -383,7 +370,7 @@ export function TutorialModal({ isOpen, onClose, onStartSpotlightTour }: Tutoria
                 <span className="font-semibold text-blue-400">Ticker Convention:</span> Indonesian stocks (IDX) require the <code className="rounded bg-zinc-800 px-1 py-0.5 text-amber-300 font-mono">.JK</code> suffix. Click any ticker below to navigate to its live chart and analytics.
               </div>
 
-              {TICKER_CHEAT_SHEET.map((group) => (
+              {cheatSheet.map((group) => (
                 <div key={group.market} className="space-y-2.5">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
                     {group.market}

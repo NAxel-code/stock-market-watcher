@@ -3,6 +3,12 @@ import '@testing-library/jest-dom/vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { TutorialModal } from './TutorialModal'
+import { useInstrumentStore } from '@/lib/instruments'
+import type { Instrument } from '@/types/stock'
+
+const inst = (ticker: string, market: Instrument['market'], sector: string): Instrument => ({
+  ticker, name: `${ticker} name`, market, currency: 'X', type: 'stock', lot_size: 1, tick_rule: null, sector, isin: null, cik: null,
+})
 
 // Mock next/navigation
 vi.mock('next/navigation', () => ({
@@ -27,15 +33,22 @@ describe('TutorialModal component', () => {
     render(<TutorialModal isOpen={true} onClose={vi.fn()} />)
     const nextBtn = screen.getByRole('button', { name: /Next/i })
     fireEvent.click(nextBtn)
-    expect(screen.getByText(/Real-time trading status/i)).toBeInTheDocument()
+    expect(screen.getByText(/Trading status for the US, Singapore/i)).toBeInTheDocument()
   })
 
   it('switches to Popular Tickers Cheat Sheet tab and displays stock list', () => {
+    useInstrumentStore.setState({
+      byTicker: Object.fromEntries(
+        [inst('BBCA.JK', 'IDX', 'Financials'), inst('D05.SI', 'SGX', 'Financials'), inst('NVDA', 'US', 'Technology')]
+          .map((i) => [i.ticker, i])
+      ),
+    })
     render(<TutorialModal isOpen={true} onClose={vi.fn()} />)
     const cheatSheetTab = screen.getByRole('button', { name: /Popular Tickers Cheat Sheet/i })
     fireEvent.click(cheatSheetTab)
     expect(screen.getByText('BBCA.JK')).toBeInTheDocument()
     expect(screen.getByText('NVDA')).toBeInTheDocument()
+    expect(screen.getByText('D05.SI')).toBeInTheDocument() // S4: Singapore names come with the registry
   })
 
   it('calls onClose when close button is clicked', () => {

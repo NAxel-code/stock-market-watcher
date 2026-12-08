@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest'
 import {
+  bareTicker,
+  formatConvertedPrice,
   formatCurrency,
+  formatEventTitle,
+  formatNumber,
   formatIndexPoints,
   getStockCurrency,
   formatPercent,
   formatVolume,
   formatMarketCap,
-  isMarketOpen,
-  isIdxTicker,
   calculateLotValue,
   calculateEstimatedFee,
   getIdxTickSize,
@@ -22,8 +24,31 @@ describe('formatters utility', () => {
   })
 
   it('formats IDR currency correctly for Indonesian market', () => {
-    const formatted = formatCurrency(6100, 'IDR')
-    expect(formatted).toContain('6.100')
+    expect(formatCurrency(6100, 'IDR')).toBe('Rp 6,100')
+    expect(formatCurrency(-1234567.6, 'IDR')).toBe('-Rp 1,234,568')
+  })
+
+  it('S5: SGD keeps three decimals under S$1 (the SGX tick), two from S$1', () => {
+    expect(formatCurrency(0.515, 'SGD')).toBe('S$0.515')
+    expect(formatCurrency(0.005, 'SGD')).toBe('S$0.005')
+    expect(formatCurrency(1.5, 'SGD')).toBe('S$1.50')
+    expect(formatCurrency(0, 'SGD')).toBe('S$0.00')
+  })
+
+  it('S5: converted prices use the same rules, marked approximate', () => {
+    expect(formatConvertedPrice(160800, 'IDR')).toBe('≈ Rp 160,800')
+    expect(formatConvertedPrice(49.44, 'USD')).toBe('≈ $49.44')
+    expect(formatConvertedPrice(66.5, 'SGD')).toBe('≈ S$66.50')
+  })
+
+  it('S5: plain numbers and bare tickers in event lists', () => {
+    expect(formatNumber(16250.5, 0)).toBe('16,251')
+    expect(formatNumber(1.23456, 4)).toBe('1.2346')
+    expect(bareTicker('BBCA.JK')).toBe('BBCA')
+    expect(bareTicker('D05.SI')).toBe('D05')
+    expect(bareTicker('AAPL')).toBe('AAPL')
+    expect(formatEventTitle({ event: 'BBCA.JK Earnings Release', ticker: 'BBCA.JK' })).toBe('BBCA Earnings Release')
+    expect(formatEventTitle({ event: 'FOMC rate decision', ticker: null })).toBe('FOMC rate decision')
   })
 
   it('formats market index points without dollar or rupiah symbols', () => {
@@ -40,7 +65,13 @@ describe('formatters utility', () => {
     expect(getStockCurrency({ ticker: 'D05.SI', currency: 'SGD' })).toBe('SGD')
     expect(getStockCurrency('AAPL')).toBe('USD')
     expect(getStockCurrency({ ticker: 'TSLA' })).toBe('USD')
-    expect(getStockCurrency(null)).toBe('USD')
+    expect(getStockCurrency(null)).toBeNull()
+  })
+
+  it('S3: never guesses a currency from an unknown suffix (CSPX.L is USD, not GBP)', () => {
+    expect(getStockCurrency('CSPX.L')).toBeNull()
+    expect(getStockCurrency({ ticker: 'CSPX.L', currency: 'USD' })).toBe('USD')
+    expect(formatCurrency(12.5, null)).toBe('12.50')
   })
 
   it('formats SGD currency correctly for Singapore market', () => {
@@ -67,17 +98,6 @@ describe('formatters utility', () => {
     expect(formatMarketCap(50e9)).toBe('$50.00B')
     expect(formatMarketCap(1.2e12, 'IDR')).toBe('Rp 1.20 T')
     expect(formatMarketCap(undefined)).toBe('N/A')
-  })
-
-  it('calculates market status boolean without throwing', () => {
-    const isOpen = isMarketOpen()
-    expect(typeof isOpen).toBe('boolean')
-  })
-
-  it('identifies IDX tickers properly', () => {
-    expect(isIdxTicker('BBCA.JK')).toBe(true)
-    expect(isIdxTicker('goto.jk')).toBe(true)
-    expect(isIdxTicker('AAPL')).toBe(false)
   })
 
   it('calculates Indonesian lot values (1 lot = 100 shares)', () => {

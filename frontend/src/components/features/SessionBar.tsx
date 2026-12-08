@@ -1,13 +1,9 @@
 'use client'
 
 import { useCallback, useSyncExternalStore } from 'react'
-import {
-  MARKET_META,
-  getMarketLocalTime,
-  getSessionWindows,
-  isWithinSession,
-  type Market,
-} from '@/lib/markets'
+import { useMarketProfile } from '@/hooks/useMarketProfiles'
+import { MARKET_META, getMarketLocalTime, type Market } from '@/lib/markets'
+import { sessionState } from '@/lib/sessions'
 import { useUIStore } from '@/stores/useUIStore'
 import { cn } from '@/lib/utils'
 
@@ -31,19 +27,27 @@ export function useNow(intervalMs = 30_000): Date | null {
 const DAY = 24 * 60
 const fmt = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 
-/** Compact "● Open · 10:42 WIB" status. */
+/** Compact "● Open · 10:42 WIB" status; sessions and holidays from the API (S2). */
 export function SessionDot({ market, showName = false }: { market: Market; showName?: boolean }) {
   const now = useNow()
+  const profile = useMarketProfile(market)
   const language = useUIStore((s) => s.language)
   if (!now) return <span className="inline-block h-4 w-16" />
-  const open = isWithinSession(market, now)
+  const state = profile ? sessionState(profile, now) : null
   const { minutes } = getMarketLocalTime(market, now)
   const isId = language === 'id'
+  const label = state === null ? '—' : state.open ? (isId ? 'Buka' : 'Open') : isId ? 'Tutup' : 'Closed'
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-[#a1a1aa]">
-      <span className={cn('h-1.5 w-1.5 rounded-full', open ? 'bg-[#00e599]' : 'bg-[#ff3b56]')} aria-hidden />
+    <span
+      className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-[#a1a1aa]"
+      title={state?.day?.holiday ?? undefined}
+    >
+      <span
+        className={cn('h-1.5 w-1.5 rounded-full', state === null ? 'bg-[#3f3f46]' : state.open ? 'bg-[#00e599]' : 'bg-[#ff3b56]')}
+        aria-hidden
+      />
       {showName && <span className="font-medium text-[#e4e4e7]">{market}</span>}
-      <span>{open ? (isId ? 'Buka' : 'Open') : isId ? 'Tutup' : 'Closed'}</span>
+      <span>{label}</span>
       <span className="font-mono tabular-nums text-[#71717a]">
         {fmt(minutes)} {MARKET_META[market].tzLabel}
       </span>
@@ -54,9 +58,11 @@ export function SessionDot({ market, showName = false }: { market: Market; showN
 /** 24h timeline of the market's local day: trading windows, and a marker for now. */
 export function SessionBar({ market, className }: { market: Market; className?: string }) {
   const now = useNow()
+  const profile = useMarketProfile(market)
   const local = now ? getMarketLocalTime(market, now) : null
-  const windows = local ? getSessionWindows(market, local.weekday) : []
-  const open = now ? isWithinSession(market, now) : false
+  const state = now && profile ? sessionState(profile, now) : null
+  const windows = state?.windows ?? []
+  const open = state?.open ?? false
 
   return (
     <div className={cn('flex items-center gap-3', className)}>

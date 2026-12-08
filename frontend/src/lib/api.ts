@@ -3,6 +3,9 @@ import type {
   AuthUserProfile,
   CalendarEventsResponse,
   FXRatesResponse,
+  FXSnapshot,
+  InstrumentsResponse,
+  MarketProfilesResponse,
   MacroIntelligenceResponse,
   MarketParamCode,
   MarketStatusResponse,
@@ -224,6 +227,16 @@ export const fetchWatchlistCorrelation = (
 
 export const fetchFXRates = (): Promise<FXRatesResponse> =>
   apiFetch<FXRatesResponse>('/api/v1/market/fx')
+
+/** S2: exchange sessions and holidays, worked out by the API (market profiles). */
+export const fetchMarketProfiles = (): Promise<MarketProfilesResponse> =>
+  apiFetch<MarketProfilesResponse>('/api/v1/markets')
+
+/** S3: the instrument registry; listing market and currency are looked up here, not guessed from the suffix. */
+export const fetchInstruments = (): Promise<InstrumentsResponse> => apiFetch<InstrumentsResponse>('/api/v1/instruments')
+
+/** S1: the one FX snapshot (D4); pairs that are not connected carry a reason and no rate. */
+export const fetchFXSnapshot = (): Promise<FXSnapshot> => apiFetch<FXSnapshot>('/api/v1/fx')
 
 export const fetchDefaultPortfolio = (): Promise<PortfolioHoldingItem[]> =>
   apiFetch<PortfolioHoldingItem[]>('/api/v1/portfolio/default')

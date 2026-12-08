@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
   getMarketLocalTime,
-  getSessionWindows,
   getTickerMarket,
   isLayer,
   isLayerPage,
@@ -22,6 +21,20 @@ describe('markets', () => {
     expect(isLayerPage('foo')).toBe(false)
   })
 
+  const registry = Object.fromEntries(
+    (
+      [
+        ['^JKSE', 'IDX', 'IDR', 'index'],
+        ['^STI', 'SGX', 'SGD', 'index'],
+        ['^GSPC', 'US', 'USD', 'index'],
+        ['VWRA.L', 'LSE', 'USD', 'etf'],
+      ] as const
+    ).map(([ticker, market, currency, type]) => [
+      ticker,
+      { ticker, name: ticker, market, currency, type, lot_size: 1, tick_rule: null, sector: '', isin: null, cik: null },
+    ])
+  )
+
   it.each([
     ['BBCA.JK', 'IDX'],
     ['bbri.jk', 'IDX'],
@@ -31,11 +44,13 @@ describe('markets', () => {
     ['^JKSE', 'IDX'],
     ['^STI', 'SGX'],
     ['^GSPC', 'US'],
+    ['^JKLQ45', null],
+    ['VWRA.L', null],
     ['CSPX.L', null],
     ['USDIDR=X', null],
     ['GC=F', null],
-  ])('getTickerMarket(%s) = %s', (ticker, market) => {
-    expect(getTickerMarket(ticker)).toBe(market)
+  ])('getTickerMarket(%s) = %s (registry first, then the exchange code)', (ticker, market) => {
+    expect(getTickerMarket(ticker, registry)).toBe(market)
   })
 
   it('maps layers and markets both ways', () => {
@@ -60,15 +75,6 @@ describe('markets', () => {
     expect(layerFromPathname('/global')).toEqual({ layer: 'global', page: null })
     expect(layerFromPathname('/stocks/BBCA.JK')).toEqual({ layer: null, page: null })
     expect(layerFromPathname('/us/unknown')).toEqual({ layer: 'us', page: null })
-  })
-
-  it('has exchange session windows matching the backend rules', () => {
-    expect(getSessionWindows('US', 1)).toEqual([{ start: 570, end: 960 }])
-    expect(getSessionWindows('SGX', 3)).toEqual([{ start: 540, end: 720 }, { start: 780, end: 1020 }])
-    expect(getSessionWindows('IDX', 2)).toEqual([{ start: 540, end: 720 }, { start: 810, end: 949 }])
-    expect(getSessionWindows('IDX', 5)).toEqual([{ start: 540, end: 690 }, { start: 840, end: 949 }])
-    expect(getSessionWindows('US', 0)).toEqual([])
-    expect(getSessionWindows('IDX', 6)).toEqual([])
   })
 
   it('converts a UTC instant to the market local weekday and minutes', () => {

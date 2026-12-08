@@ -62,6 +62,66 @@ export interface FXRateItem {
   change_percent: number
 }
 
+/** `/api/v1/fx`: USD legs and the pairs derived from them, each with status and time (D4). */
+export interface FXSnapshot {
+  base: string
+  source: string
+  as_of: string | null
+  pairs: Array<{
+    pair: string
+    from_currency: string
+    to_currency: string
+    rate: number | null
+    change: number | null
+    change_percent: number | null
+    as_of: string | null
+    status: 'ok' | 'not_connected'
+    reason: string | null
+  }>
+}
+
+/** `/api/v1/markets`: one exchange's day (S2). Times are absolute (SGT ISO) and local "HH:MM". */
+export interface TradingDay {
+  date: string
+  is_trading_day: boolean
+  holiday: string | null
+  early_close: boolean
+  sessions: Array<{ name: string; start_local: string; end_local: string; start_sgt: string; end_sgt: string }>
+}
+
+export interface MarketProfile {
+  code: 'US' | 'SGX' | 'IDX' | 'LSE'
+  name: string
+  timezone: string
+  /** The market's benchmark index from the registry; null when none is recorded (LSE). */
+  benchmark: { ticker: string; name: string } | null
+  today: TradingDay
+  next_7_days: TradingDay[]
+}
+
+/** S3: one row of the API's instrument registry (D5): where a ticker is listed and in which currency. */
+export interface Instrument {
+  ticker: string
+  name: string
+  market: 'US' | 'SGX' | 'IDX' | 'LSE'
+  currency: string
+  type: 'stock' | 'etf' | 'index'
+  lot_size: number | null
+  tick_rule: string | null
+  sector: string
+  isin: string | null
+  cik: string | null
+}
+
+export interface InstrumentsResponse {
+  total: number
+  instruments: Instrument[]
+}
+
+export interface MarketProfilesResponse {
+  markets: MarketProfile[]
+}
+
 export interface FXRatesResponse {
   rates: FXRateItem[]
   as_of: string

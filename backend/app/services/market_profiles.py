@@ -257,6 +257,15 @@ def yahoo_delay_minutes(code: str) -> int:
     return PROFILES[_check(code)]["yahoo_delay_min"]
 
 
+def _benchmark(code: str) -> dict | None:
+    """The market's benchmark index from the instrument registry (S3: the browser no longer types it in)."""
+    from app.services import market_universe, registry
+
+    ticker = market_universe.INDEX_FOR.get(code)
+    inst = registry.get(ticker) if ticker else None
+    return {"ticker": inst.ticker, "name": inst.name} if inst else None
+
+
 def profile(code: str, on: date | None = None) -> dict:
     key = _check(code)
     p = PROFILES[key]
@@ -265,6 +274,7 @@ def profile(code: str, on: date | None = None) -> dict:
         "code": key,
         "name": p["name"],
         "timezone": p["timezone"],
+        "benchmark": _benchmark(key),
         "sessions_source": p["sessions_source"],
         "settlement": p["settlement"],
         "price_limits": p["price_limits"],

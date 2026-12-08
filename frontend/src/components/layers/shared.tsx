@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
-import { formatCurrency, formatMarketCap } from '@/lib/formatters'
+import { formatCurrency, formatMarketCap, formatVolume } from '@/lib/formatters'
 import { MARKET_META, layerToMarket, type Layer, type Market } from '@/lib/markets'
 import type { Language } from '@/lib/i18n'
 import type { LayerStockRow } from '@/types/stock'
@@ -238,7 +238,7 @@ export function StockTable({
               <td className="py-2 pr-3 text-right font-mono tabular-nums text-[#a1a1aa]">
                 {showVolume
                   ? r.volume
-                    ? new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(r.volume)
+                    ? formatVolume(r.volume)
                     : '—'
                   : r.market_cap
                   ? formatMarketCap(r.market_cap, r.currency)

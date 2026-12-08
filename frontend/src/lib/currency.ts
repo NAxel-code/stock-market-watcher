@@ -1,14 +1,5 @@
 export type DisplayCurrency = 'NATIVE' | 'SGD' | 'USD' | 'IDR'
 
-export const FALLBACK_FX_RATES: Record<string, number> = {
-  'USD/SGD': 1.345,
-  'USD/IDR': 15950,
-  'USD/JPY': 155.0,
-  'SGD/IDR': 11850,
-  'SGD/JPY': 115.2,
-  'EUR/USD': 1.085,
-}
-
 /**
  * Normalizes pair keys (e.g. 'USD/IDR', 'USD_IDR', 'usdidr' -> 'USD/IDR')
  */
@@ -21,15 +12,14 @@ export function normalizePairKey(pair: string): string {
 }
 
 /**
- * Convert price from source currency to target currency using provided or fallback FX rates.
- * Returns null if amount is invalid or currencies cannot be resolved.
+ * Convert an amount with the rates the API's FX snapshot sent (S1: no typed-in rates in the browser).
+ * Returns null when the amount is invalid or no rate connects the two currencies: callers show a gap.
  */
 export function convertCurrency(
   amount: number,
   fromCurrency: string,
   toCurrency: DisplayCurrency | string,
-  customRates?: Record<string, number>,
-  useFallback: boolean = true
+  rates: Record<string, number> = {}
 ): number | null {
   if (amount == null || isNaN(amount) || amount === 0) return amount === 0 ? 0 : null
 
@@ -40,10 +30,6 @@ export function convertCurrency(
     return amount
   }
 
-  // Build rate lookup table
-  const rates = useFallback
-    ? { ...FALLBACK_FX_RATES, ...(customRates || {}) }
-    : { ...(customRates || {}) }
   const normalizedRates: Record<string, number> = {}
   for (const [k, v] of Object.entries(rates)) {
     if (typeof v === 'number' && v > 0) {
@@ -108,27 +94,4 @@ export function convertCurrency(
   }
 
   return null
-}
-
-/**
- * Format converted price with approx symbol (≈)
- */
-export function formatConvertedPrice(
-  amount: number,
-  currency: DisplayCurrency | string
-): string {
-  const curr = currency.toUpperCase()
-  if (curr === 'IDR') {
-    return `≈ Rp ${Math.round(amount).toLocaleString('id-ID')}`
-  }
-  if (curr === 'SGD') {
-    return `≈ S$ ${amount.toLocaleString('en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  }
-  if (curr === 'USD') {
-    return `≈ $${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  }
-  if (curr === 'JPY') {
-    return `≈ ¥${Math.round(amount).toLocaleString('ja-JP')}`
-  }
-  return `≈ ${amount.toFixed(2)} ${curr}`
 }

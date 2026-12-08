@@ -16,10 +16,13 @@ vi.mock('@/lib/api', async (importOriginal) => {
     loginAccount: vi.fn(),
     loginAdminAccount: vi.fn(),
     registerAccount: vi.fn(),
+    fetchCurrentUser: vi.fn(),
+    fetchCloudWatchlist: vi.fn().mockResolvedValue({ owner_id: 'x', tickers: ['AAPL'], items: [] }),
+    syncCloudWatchlist: vi.fn().mockResolvedValue({ owner_id: 'x', tickers: [], items: [] }),
   }
 })
 
-import { loginAccount, loginAdminAccount, registerAccount } from '@/lib/api'
+import { fetchCurrentUser, loginAccount, loginAdminAccount, registerAccount } from '@/lib/api'
 import { useUIStore } from '@/stores/useUIStore'
 import { LoginForm } from './LoginForm'
 
@@ -51,6 +54,7 @@ describe('LoginForm', () => {
 
   it('admin variant has no register tab and calls the admin endpoint', async () => {
     vi.mocked(loginAdminAccount).mockResolvedValue(adminRes)
+    vi.mocked(fetchCurrentUser).mockResolvedValue(adminRes.user)
     render(<LoginForm variant="admin" />)
     expect(screen.queryByRole('tab', { name: 'Create account' })).toBeNull()
 
@@ -63,6 +67,17 @@ describe('LoginForm', () => {
     )
     expect(loginAccount).not.toHaveBeenCalled()
     await waitFor(() => expect(useUIStore.getState().user?.role).toBe('admin'))
+    expect(fetchCurrentUser).toHaveBeenCalled() // S6: the role came from /auth/me
+  })
+
+  it('S6: a role in the login response alone does not make the session admin', async () => {
+    vi.mocked(loginAccount).mockResolvedValue(adminRes)
+    vi.mocked(fetchCurrentUser).mockResolvedValue({ ...adminRes.user, role: 'user' })
+    render(<LoginForm variant="user" />)
+    fill('admin@x.test', 'secret123')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(fetchCurrentUser).toHaveBeenCalled())
+    await waitFor(() => expect(useUIStore.getState().user?.role).toBe('user'))
   })
 
   it('redirects to a safe next path and ignores external ones', async () => {
