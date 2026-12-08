@@ -8,6 +8,7 @@ Volatility-Scaled 3-Scenario Projections, ATR-Sized Actionable Trade Plans,
 
 import logging
 import math
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -1150,10 +1151,10 @@ def calculate_watchlist_correlation(
                 hist = yf_service.get_history(t, "1m")
 
             if hist and hist.data and len(hist.data) >= 8:
-                dates = pd.to_datetime([p.timestamp for p in hist.data])
-                if getattr(dates, "tz", None) is not None:
-                    dates = dates.tz_localize(None)
-                s = pd.Series([float(p.close) for p in hist.data], index=dates.normalize())
+                # Each bar's own trading date. A year of US bars carries two UTC offsets (DST), which
+                # pd.to_datetime refuses as a list, so the date is read per timestamp.
+                dates = pd.to_datetime([datetime.fromisoformat(p.timestamp).date() for p in hist.data])
+                s = pd.Series([float(p.close) for p in hist.data], index=dates)
                 s = s[~s.index.duplicated(keep="last")].sort_index()
                 if freq_used == "weekly":
                     s = s.resample("W-FRI").last().dropna()
@@ -1163,20 +1164,10 @@ def calculate_watchlist_correlation(
         except Exception:
             continue
 
+    dropped = [t for t in clean_tickers if t not in closes_dict]
     if len(valid_tickers) < 2:
-        n = max(2, len(clean_tickers))
-        ident = np.eye(n).tolist()
-        return WatchlistCorrelationResponse(
-            tickers=clean_tickers[:n],
-            raw_correlation=ident,
-            denoised_correlation=ident,
-            lambda_plus=2.0,
-            signal_count=1,
-            noise_count=n - 1,
-            frequency_used=freq_used,
-            is_mixed_timezone=is_mixed_tz,
-            interpretation="Insufficient historical data points to compute correlation matrix.",
-        )
+        # No identity matrix in place of data: the caller is told which names had no history.
+        raise ValueError(f"No usable price history for: {', '.join(dropped)}; a correlation needs two names with history")
 
     # Date-align closes and compute synchronous returns
     aligned_closes = pd.DataFrame(closes_dict).sort_index().ffill().dropna()
@@ -1188,19 +1179,7 @@ def calculate_watchlist_correlation(
         ret_df = aligned_closes[valid_tickers].pct_change().dropna()
 
     if len(ret_df) < 3:
-        n = len(valid_tickers)
-        ident = np.eye(n).tolist()
-        return WatchlistCorrelationResponse(
-            tickers=valid_tickers,
-            raw_correlation=ident,
-            denoised_correlation=ident,
-            lambda_plus=2.0,
-            signal_count=1,
-            noise_count=n - 1,
-            frequency_used=freq_used,
-            is_mixed_timezone=is_mixed_tz,
-            interpretation="Insufficient overlapping dates to compute correlation matrix.",
-        )
+        raise ValueError(f"Too few overlapping dates to correlate {', '.join(valid_tickers)}")
 
     X = ret_df.values.astype(float)
     T, N = X.shape
@@ -1241,6 +1220,9 @@ def calculate_watchlist_correlation(
         f"{freq_note} Raw empirical matrix recommended for small universes (N={N}); "
         f"RMT Marchenko-Pastur cutoff λ+ = {round(lambda_plus, 2)} flags {signal_count} signal eigenvalue(s) and {noise_count} noise factor(s)."
     )
+    if dropped:
+        interpretation += f" No usable price history for: {', '.join(dropped)}."
+
 
     return WatchlistCorrelationResponse(
         tickers=valid_tickers,
