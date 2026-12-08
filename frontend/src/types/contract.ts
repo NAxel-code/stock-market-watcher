@@ -53,4 +53,6 @@ export const contract = {
   news: covers<Ui.StockNews, Api.StockNewsResponse>(true),
   filing: covers<Ui.StockFiling, Api.StockFiling>(true),
   filings: covers<Ui.StockFilings, Api.StockFilingsResponse>(true),
+  sleeve: covers<Ui.PortfolioSleeve, Api.PortfolioSleeve>(true),
+  performancePoint: covers<Ui.PerformancePoint, Api.PerformancePoint>(true),
 }

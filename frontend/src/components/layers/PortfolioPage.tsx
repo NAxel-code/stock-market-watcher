@@ -25,14 +25,16 @@ import {
   upsertPersistedHolding,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { formatCurrency, formatNumber } from '@/lib/formatters'
+import { formatCurrency, formatNumber, formatPercent } from '@/lib/formatters'
 import type {
   PortfolioHoldingItem,
   PortfolioAnalysisResponse,
+  SleeveKey,
 } from '@/types/stock'
 import { MARKET_META, layerToMarket, tickerInLayer, type Layer } from '@/lib/markets'
 import { layerEyebrow, NotConnected } from '@/components/layers/shared'
 import { isSampleHoldings } from '@/lib/portfolio-sample'
+import { PerformancePanel, SleevesPanel } from '@/components/layers/PortfolioModel'
 
 type AllocationTab = 'SECTOR' | 'COUNTRY' | 'CURRENCY'
 
@@ -70,6 +72,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   const [newCurrency, setNewCurrency] = useState<string>(market ? MARKET_META[market].currency : 'USD')
   const [newSector] = useState('Technology')
   const [newCountry, setNewCountry] = useState<string>(market === 'IDX' ? 'ID' : market === 'SGX' ? 'SG' : 'US')
+  const [newSleeve, setNewSleeve] = useState<SleeveKey | ''>('')
 
   // B6: the whole portfolio is analysed; a market layer only gets its own holdings back (Global keeps all).
   const runAnalysis = useCallback(async (items: PortfolioHoldingItem[], curr: string) => {
@@ -173,6 +176,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
       country: newCountry,
       fees: 0,
       notes: 'User logged lot',
+      sleeve: newSleeve || null,
     }
 
     const updated = [newHolding, ...holdings]
@@ -219,6 +223,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
     setNewName('')
     setNewShares('')
     setNewCostBasis('')
+    setNewSleeve('')
   }
 
   const isProfit = (analysis?.unrealized_pnl_base ?? 0) >= 0
@@ -256,38 +261,15 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                   )
                 )}
               </div>
-              <div className="flex items-center gap-3 mt-2 text-xs font-mono">
-                <span className="text-[#71717a]">{language === 'id' ? 'TAMPILAN:' : 'VIEW:'}</span>
-                <span className="pb-0.5 text-[#f4f4f5] font-bold border-b-2 border-[#f4f4f5]">
-                  {language === 'id' ? 'Portofolio saya' : 'My portfolio'}
-                </span>
-                <span className="pb-0.5 text-[#71717a] hover:text-[#f4f4f5] cursor-pointer">
-                  {language === 'id' ? 'Model grup' : 'Group model'}
-                </span>
-              </div>
             </div>
 
             {/* Quick Actions & Timeframe */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 bg-[#0f0f12] p-1 rounded border border-[#222226] text-xs font-mono">
-                {['1D', '1W', '1M', 'YTD', '1Y'].map((tf, i) => (
-                  <span
-                    key={tf}
-                    className={cn(
-                      'px-2 py-0.5 rounded font-semibold cursor-pointer',
-                      i === 0 ? 'bg-[#f4f4f5] text-[#09090b] font-bold' : 'text-[#71717a] hover:text-[#f4f4f5]'
-                    )}
-                  >
-                    {tf}
-                  </span>
-                ))}
-              </div>
-
               <button
                 type="button"
                 onClick={handleResetToDefault}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#141418] hover:bg-[#18181b] text-xs font-mono border border-[#222226] text-[#a1a1aa] hover:text-[#f4f4f5] transition-all"
-                title="Restore 5-sleeve institutional model portfolio"
+                title="Restore the sample portfolio"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Model Demo</span>
@@ -353,7 +335,9 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                   {isProfit ? '+' : ''}{analysis.unrealized_pnl_percent.toFixed(1)}%
                 </p>
                 <div className="text-[10px] font-mono text-[#71717a] mt-1.5 pt-1.5 border-t border-[#222226]">
-                  {language === 'id' ? 'Acuan: belum terhubung' : 'Benchmark: not connected yet'}
+                  {analysis.benchmark_comparison.portfolio_1y_return_pct != null && analysis.benchmark_comparison.vwra_all_world_1y_return_pct != null
+                    ? `1Y ${formatPercent(analysis.benchmark_comparison.portfolio_1y_return_pct)} · VWRA ${formatPercent(analysis.benchmark_comparison.vwra_all_world_1y_return_pct)}`
+                    : language === 'id' ? 'Acuan 1Y: belum terhubung (riwayat harga kurang)' : 'Benchmark 1Y: not connected (price history missing)'}
                 </div>
               </div>
 
@@ -365,8 +349,8 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                   </span>
                   <span className="text-[9px] font-mono text-[#a1a1aa] font-semibold">{language === 'id' ? 'Saham vs Valas' : 'Stock vs. FX'}</span>
                 </div>
-                <p className="text-2xl font-bold font-mono text-emerald-400">
-                  +{((analysis.total_stock_move_pnl_base / (analysis.total_cost_base || 1)) * 100).toFixed(1)}%
+                <p className={cn('text-2xl font-bold font-mono', analysis.total_stock_move_pnl_base >= 0 ? 'text-emerald-400' : 'text-red-400')}>
+                  {formatPercent(analysis.total_stock_move_pnl_percent ?? 0)}
                 </p>
                 <div className="text-[10px] font-mono text-[#71717a] mt-1.5 pt-1.5 border-t border-[#222226] truncate">
                   {language === 'id' ? 'Pemisahan Saham vs. Valas · Gerak Saham' : 'Stock vs. FX Split · Stock Move'}
@@ -379,11 +363,9 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                   <span className="text-[10px] font-mono uppercase tracking-wider text-[#71717a]">
                     {language === 'id' ? 'DARI VALAS' : 'FROM FX'}
                   </span>
-                  <span className="text-[9px] font-mono text-red-400 font-semibold">↘ FX</span>
                 </div>
                 <p className={cn('text-2xl font-bold font-mono', analysis.total_fx_move_pnl_base >= 0 ? 'text-emerald-400' : 'text-red-400')}>
-                  {analysis.total_fx_move_pnl_base >= 0 ? '+' : ''}
-                  {((analysis.total_fx_move_pnl_base / (analysis.total_cost_base || 1)) * 100).toFixed(1)}%
+                  {formatPercent(analysis.total_fx_move_pnl_percent ?? 0)}
                 </p>
                 <div className="text-[10px] font-mono text-[#71717a] mt-1.5 pt-1.5 border-t border-[#222226] truncate">
                   {language === 'id'
@@ -393,16 +375,10 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
               </div>
             </section>
 
-            {/* P4: the performance line, benchmark and sleeve bars were typed in; hidden until they are calculated. */}
-            <section className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226] text-xs font-mono">
-              <div className="text-[10px] uppercase tracking-wider text-[#71717a]">
-                {language === 'id' ? 'KINERJA & SLEEVE' : 'PERFORMANCE & SLEEVES'}
-              </div>
-              <p className="mt-1 text-[#a1a1aa]">
-                {language === 'id'
-                  ? 'Acuan dan sleeve: belum terhubung. Grafik kinerja vs VWRA dan target lima sleeve tampil lagi setelah dihitung dari data harga dan model Group.'
-                  : 'Benchmark and sleeves: not connected yet. The performance-vs-VWRA chart and the five-sleeve targets come back once they are calculated from price history and the Group model.'}
-              </p>
+            {/* P4: the line and the sleeves come from /portfolio/analyze (sleeves: the Group model, whole portfolio) */}
+            <section className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <PerformancePanel points={analysis.performance ?? []} benchmark={analysis.performance_benchmark} isId={language === 'id'} />
+              <SleevesPanel sleeves={analysis.sleeves ?? []} isId={language === 'id'} />
             </section>
 
             {/* 2. STOCK VS FX SPLIT & CONCENTRATION CAPS */}
@@ -485,7 +461,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
 
                 <div className="mt-4 pt-3 border-t border-[#222226] grid grid-cols-2 gap-2 text-xs font-mono">
                   <div>
-                    <span className="text-[#71717a] text-[10px]">Beta (vs Benchmark)</span>
+                    <span className="text-[#71717a] text-[10px]">Beta (vs VWRA)</span>
                     <p className="font-bold text-[#f4f4f5]">
                       {analysis.risk.portfolio_beta !== null ? analysis.risk.portfolio_beta.toFixed(2) : <NotConnected />}
                     </p>
@@ -899,6 +875,22 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                     required
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="text-[#71717a] block mb-1">{language === 'id' ? 'Sleeve (model Group)' : 'Sleeve (Group model)'}</label>
+                <select
+                  value={newSleeve}
+                  onChange={(e) => setNewSleeve(e.target.value as SleeveKey | '')}
+                  className="w-full px-3 py-2 rounded bg-[#09090b] border border-[#27272a] text-[#f4f4f5] focus:outline-none focus:border-[#f4f4f5]"
+                >
+                  <option value="">{language === 'id' ? 'Otomatis: saham ke Conviction, ETF ke Core' : 'By type: stocks to Conviction, ETFs to Core'}</option>
+                  <option value="core">Core</option>
+                  <option value="conviction">Conviction</option>
+                  <option value="trend">Trend</option>
+                  <option value="trading_lab">Trading lab</option>
+                  <option value="dry_powder">Dry powder</option>
+                </select>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[#222226]">
