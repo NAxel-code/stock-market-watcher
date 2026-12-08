@@ -10,9 +10,10 @@ instead of borrowing another company's data.
 """
 
 import math
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
 
 import httpx
 import yfinance as yf
@@ -52,6 +53,20 @@ def _num(value: Any) -> float | None:
     return None if math.isnan(f) else f
 
 
+def _today() -> date:
+    return datetime.now(ZoneInfo("Asia/Singapore")).date()
+
+
+def _upcoming(value: Any) -> str | None:
+    """First date in a Yahoo calendar field that is today or later (SGT), as ISO; past dates are not "next"."""
+    for d in value if isinstance(value, list) else [value]:
+        if isinstance(d, datetime):
+            d = d.date()
+        if isinstance(d, date) and d >= _today():
+            return d.isoformat()
+    return None
+
+
 def results(ticker: str) -> dict:
     t = ticker.strip().upper()
     if t in _results_cache:
@@ -79,13 +94,16 @@ def results(ticker: str) -> dict:
             currency = tk.get_info().get("financialCurrency")
         except Exception:
             currency = None
-        next_earnings = None
         try:
-            dates = (tk.calendar or {}).get("Earnings Date") or []
-            next_earnings = dates[0].isoformat() if dates else None
+            cal = tk.calendar or {}
         except Exception:
-            pass
-        answer = _answer(t, "ok", source, items, currency=currency, next_earnings=next_earnings)
+            cal = {}
+        if not isinstance(cal, dict):
+            cal = {}
+        # Yahoo does not say whether a date is confirmed: the page labels both as Yahoo estimates (as B3 does).
+        answer = _answer(t, "ok", source, items, currency=currency,
+                         next_earnings=_upcoming(cal.get("Earnings Date")),
+                         next_ex_dividend=_upcoming(cal.get("Ex-Dividend Date")))
     except Exception as exc:
         return _answer(t, "not_connected", source, [], f"{source} request failed: {exc}")
     _results_cache[t] = answer

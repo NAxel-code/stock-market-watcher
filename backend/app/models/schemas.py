@@ -562,3 +562,57 @@ class ScreenerResponse(BaseModel):
     universe_size: int
     filters: dict[str, float | str | None]
     rows: list[LayerStockRow]
+
+
+class CompanyQuarter(BaseModel):
+    period_end: str
+    revenue: float | None = None
+    net_income: float | None = None
+    eps_diluted: float | None = None
+
+
+class StockResultsResponse(BaseModel):
+    """Last four quarters and the next earnings and ex-dividend dates, or not_connected with the reason (D1, P1)."""
+
+    ticker: str
+    status: Literal["ok", "not_connected"]
+    source: str
+    as_of: str
+    reason: str | None = None
+    items: list[CompanyQuarter]
+    currency: str | None = None
+    next_earnings: str | None = None
+    next_ex_dividend: str | None = None
+
+
+class StockNewsItem(BaseModel):
+    title: str
+    link: str
+    source: str
+    published_at: str | None = None
+    published_display: str | None = None
+
+
+class StockNewsResponse(BaseModel):
+    ticker: str
+    status: Literal["ok", "not_connected"]
+    source: str
+    as_of: str
+    reason: str | None = None
+    items: list[StockNewsItem]
+
+
+class StockFiling(BaseModel):
+    form: str
+    filed: str
+    period: str | None = None
+    url: str
+
+
+class StockFilingsResponse(BaseModel):
+    ticker: str
+    status: Literal["ok", "not_connected"]
+    source: str
+    as_of: str
+    reason: str | None = None
+    items: list[StockFiling]

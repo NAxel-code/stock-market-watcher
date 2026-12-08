@@ -1,5 +1,6 @@
 """D1: per-stock results, news and filings, each with status, source and time — never another company's data."""
 
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -29,13 +30,26 @@ def test_results_come_from_the_tickers_own_statement() -> None:
     tk = MagicMock()
     tk.quarterly_income_stmt = _statement()
     tk.get_info.return_value = {"financialCurrency": "SGD"}
-    tk.calendar = {"Earnings Date": [pd.Timestamp("2027-02-10").date()]}
-    with patch("app.services.company_data.yf.Ticker", return_value=tk) as made:
+    tk.calendar = {"Earnings Date": [pd.Timestamp("2027-02-10").date()], "Ex-Dividend Date": date(2026, 12, 20)}
+    with patch("app.services.company_data.yf.Ticker", return_value=tk) as made, \
+            patch("app.services.company_data._today", return_value=date(2026, 12, 8)):
         res = company_data.results("d05.si")
     made.assert_called_with("D05.SI")
     assert res["status"] == "ok" and res["source"] == "Yahoo Finance" and res["currency"] == "SGD"
     assert res["items"][0] == {"period_end": "2026-09-30", "revenue": 5.84e9, "net_income": 3.0e9, "eps_diluted": None}
-    assert res["next_earnings"] == "2027-02-10"
+    assert res["next_earnings"] == "2027-02-10" and res["next_ex_dividend"] == "2026-12-20"
+
+
+def test_past_calendar_dates_are_not_next() -> None:
+    tk = MagicMock()
+    tk.quarterly_income_stmt = _statement()
+    tk.get_info.return_value = {}
+    tk.calendar = {"Earnings Date": [date(2026, 10, 30)], "Ex-Dividend Date": date(2026, 11, 7)}
+    with patch("app.services.company_data.yf.Ticker", return_value=tk), \
+            patch("app.services.company_data._today", return_value=date(2026, 12, 8)):
+        res = company_data.results("AAPL")
+    assert res["next_earnings"] is None and res["next_ex_dividend"] is None
+    assert res["currency"] is None  # no reporting currency from the source: the page shows plain numbers
 
 
 def test_results_not_connected_when_the_source_has_nothing() -> None:
@@ -92,12 +106,23 @@ def test_us_filings_from_edgar(monkeypatch) -> None:
 
 
 def test_endpoints(client: TestClient) -> None:
-    with patch.object(company_data, "results", return_value={"status": "ok", "items": []}):
-        assert client.get("/api/v1/stocks/AAPL/results").status_code == 200
-    with patch.object(company_data, "news", return_value={"status": "ok", "items": []}):
-        assert client.get("/api/v1/stocks/AAPL/news").status_code == 200
-    with patch.object(company_data, "filings", return_value={"status": "not_connected", "items": []}):
-        assert client.get("/api/v1/stocks/D05.SI/filings").status_code == 200
+    base = {"source": "Yahoo Finance", "as_of": "2026-12-08T00:00:00+00:00", "reason": None}
+    quarter = {"period_end": "2026-09-30", "revenue": 5.84e9, "net_income": None, "eps_diluted": None}
+    with patch.object(company_data, "results", return_value={**base, "ticker": "AAPL", "status": "ok",
+                                                             "items": [quarter], "next_earnings": "2027-01-29"}):
+        body = client.get("/api/v1/stocks/AAPL/results").json()
+    assert body["items"] == [quarter] and body["next_earnings"] == "2027-01-29" and body["next_ex_dividend"] is None
+    headline = {"title": "Apple beats", "link": "https://x/1", "source": "Yahoo Finance", "published_at": None,
+                "published_display": "", "tags": ["STOCK"], "market": "STOCK"}
+    with patch.object(company_data, "news", return_value={**base, "ticker": "AAPL", "status": "ok",
+                                                          "items": [headline]}):
+        body = client.get("/api/v1/stocks/AAPL/news").json()
+    assert body["items"][0]["title"] == "Apple beats" and "tags" not in body["items"][0]
+    with patch.object(company_data, "filings", return_value={**base, "ticker": "D05.SI", "status": "not_connected",
+                                                             "source": "none", "reason": "waiting on a vendor",
+                                                             "items": []}):
+        body = client.get("/api/v1/stocks/D05.SI/filings").json()
+    assert body["status"] == "not_connected" and body["reason"] == "waiting on a vendor"
 
 
 def test_name_search_drops_headlines_about_something_else() -> None:
