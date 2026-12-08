@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from app.core.security import get_owner_id
+from app.core.security import get_private_owner_id
 from app.db.store import store
 from app.models.schemas import (
     WatchlistAddRequest,
@@ -30,7 +30,7 @@ def get_default_watchlist() -> list[str]:
 
 @router.get("", response_model=WatchlistStateResponse)
 def get_user_watchlist(
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> WatchlistStateResponse:
     """Get persistent cloud watchlist for the current user or workspace."""
     items = store.get_watchlist(owner_id)
@@ -46,7 +46,7 @@ def get_user_watchlist(
 @router.post("/items", response_model=WatchlistStateResponse)
 def add_watchlist_item(
     request: WatchlistAddRequest,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> WatchlistStateResponse:
     """Persist a ticker to the caller's cloud watchlist."""
     items = store.add_watchlist_ticker(owner_id, request.ticker)
@@ -60,7 +60,7 @@ def add_watchlist_item(
 @router.delete("/items/{ticker}", response_model=WatchlistStateResponse)
 def remove_watchlist_item(
     ticker: str,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> WatchlistStateResponse:
     """Remove a ticker from the caller's cloud watchlist."""
     items = store.remove_watchlist_ticker(owner_id, ticker)
@@ -74,7 +74,7 @@ def remove_watchlist_item(
 @router.post("/sync", response_model=WatchlistStateResponse)
 def sync_watchlist(
     request: WatchlistSyncRequest,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> WatchlistStateResponse:
     """Synchronize/replace cloud watchlist tickers for multi-device consistency."""
     items = store.sync_watchlist(owner_id, request.tickers)

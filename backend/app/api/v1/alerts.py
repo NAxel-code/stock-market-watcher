@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.core.security import get_owner_id
+from app.core.security import get_private_owner_id
 from app.db.store import store
 from app.models.schemas import PriceAlertCreate, PriceAlertResponse
 from app.services.alert_worker import evaluate_pending_alerts
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/alerts", tags=["alerts"])
 @router.post("", response_model=PriceAlertResponse)
 def create_alert(
     payload: PriceAlertCreate,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> PriceAlertResponse:
     """Create a persistent price alert threshold scoped to the user or workspace."""
     alert = store.create_alert(
@@ -29,7 +29,7 @@ def create_alert(
 
 @router.get("", response_model=list[PriceAlertResponse])
 def list_alerts(
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
     active_only: bool = False,
 ) -> list[PriceAlertResponse]:
     """List persistent price alerts for the current user or workspace."""
@@ -39,7 +39,7 @@ def list_alerts(
 
 @router.get("/triggered", response_model=list[PriceAlertResponse])
 def list_triggered_alerts(
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> list[PriceAlertResponse]:
     """List alerts triggered in the background even while client tabs were closed."""
     rows = store.list_triggered_alerts(owner_id=owner_id)
@@ -49,7 +49,7 @@ def list_triggered_alerts(
 @router.delete("/{alert_id}", response_model=dict)
 def delete_alert(
     alert_id: str,
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> dict:
     """Delete a persistent price alert owned by the caller."""
     deleted = store.delete_alert(owner_id=owner_id, alert_id=alert_id)
@@ -60,7 +60,7 @@ def delete_alert(
 
 @router.post("/evaluate", response_model=list[dict])
 def evaluate_alerts(
-    owner_id: Annotated[str, Depends(get_owner_id)],
+    owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> list[dict]:
     """Evaluate active alerts for the caller against live market quotes."""
     return evaluate_pending_alerts(owner_id=owner_id)
