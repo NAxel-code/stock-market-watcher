@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { PortfolioPage } from './PortfolioPage'
+import { analyzeCustomPortfolio } from '@/lib/api'
 
 const { mockAnalysis } = vi.hoisted(() => ({
   mockAnalysis: {
@@ -123,10 +124,51 @@ describe('PortfolioPage', () => {
     const { container } = render(<PortfolioPage layer="global" />)
     await waitFor(() => expect(screen.getByText(/Position Caps & Risk Metrics/i)).toBeInTheDocument())
     const text = container.textContent ?? ''
-    for (const typedIn of ['+2.3 PTS', 'VWRA +6.1%', 'Sleeves vs target', '24% / 50%', '61% / 20%', '−26 PTS']) {
+    for (const typedIn of ['+2.3 PTS', 'VWRA +6.1%', '24% / 50%', '61% / 20%', '−26 PTS']) {
       expect(text).not.toContain(typedIn)
     }
-    expect(screen.getByText(/Benchmark and sleeves: not connected yet/i)).toBeInTheDocument()
+    // the mock sends no line, no sleeves and no 1Y returns: each gap says so
+    expect(screen.getByText(/Benchmark 1Y: not connected/i)).toBeInTheDocument()
+    expect(screen.getByText(/not every holding has a year of price history/i)).toBeInTheDocument()
+    expect(screen.getByText(/the API sent no sleeves/i)).toBeInTheDocument()
+  })
+
+  it('P4: draws the line, the 1Y comparison, the sleeves and the stock/FX split from the API', async () => {
+    vi.mocked(analyzeCustomPortfolio).mockResolvedValueOnce({
+      ...mockAnalysis,
+      total_stock_move_pnl_base: -1200,
+      total_stock_move_pnl_percent: -1.41,
+      total_fx_move_pnl_percent: 3.88,
+      benchmark_comparison: { portfolio_1y_return_pct: 12.5, vwra_all_world_1y_return_pct: 9.25 },
+      performance: [
+        { date: '2025-12-08', portfolio: 100, benchmark: 100 },
+        { date: '2026-06-08', portfolio: 104, benchmark: 103 },
+        { date: '2026-12-07', portfolio: 112.5, benchmark: 109.25 },
+      ],
+      performance_benchmark: 'VWRA.L',
+      sleeves: [
+        { key: 'core', name: 'Core (UCITS index ETFs)', target_percent: 50, weight_percent: 50, gap_points: 0, rebalance: false, tickers: ['VWRA.L'] },
+        { key: 'conviction', name: 'Conviction (5-8 stocks)', target_percent: 20, weight_percent: 30, gap_points: 10, rebalance: true, tickers: ['NVDA'] },
+        { key: 'trading_lab', name: 'Trading lab', target_percent: 5, weight_percent: 0, gap_points: -5, rebalance: false, tickers: [] },
+      ],
+    })
+    const { container } = render(<PortfolioPage layer="global" />)
+    await waitFor(() => expect(screen.getByText('Conviction (5-8 stocks)')).toBeInTheDocument())
+    expect(screen.getByText('30% / 20%')).toBeInTheDocument()
+    expect(screen.getByText(/\+10 PTS OVER · REBALANCE/)).toBeInTheDocument()
+    expect(screen.getByText(/−5 PTS UNDER/)).toBeInTheDocument()
+    expect(screen.getByText('No holdings yet')).toBeInTheDocument()
+    expect(screen.getByText('1Y +12.50% · VWRA +9.25%')).toBeInTheDocument()
+    expect(screen.getByText('-1.41%')).toBeInTheDocument()
+    expect(screen.getByText('+3.88%')).toBeInTheDocument()
+    expect(container.querySelectorAll('polyline')).toHaveLength(2)
+    expect(screen.getByText(/PORTFOLIO \+12.50%/)).toBeInTheDocument()
+  })
+
+  it('P4: no timeframe switch or Group-model tab that does nothing', async () => {
+    render(<PortfolioPage layer="global" />)
+    await waitFor(() => expect(screen.getByText(/Position Caps & Risk Metrics/i)).toBeInTheDocument())
+    for (const dead of ['1D', '1W', 'YTD', 'My portfolio']) expect(screen.queryByText(dead)).toBeNull()
   })
 
   it('P5: labels an untouched copy of the sample "Sample", not "Cloud Synced"', async () => {

@@ -434,6 +434,28 @@ export interface PortfolioHoldingItem {
   country?: string | null
   fees: number
   notes?: string | null
+  /** P4: Group-model sleeve; unset means by instrument type (stock -> conviction, fund -> core). */
+  sleeve?: SleeveKey | null
+}
+
+export type SleeveKey = 'core' | 'conviction' | 'trend' | 'trading_lab' | 'dry_powder'
+
+/** P4: one Group-model sleeve, weight in the whole portfolio against its target (from /portfolio/analyze). */
+export interface PortfolioSleeve {
+  key: SleeveKey
+  name: string
+  target_percent: number
+  weight_percent: number
+  gap_points: number
+  rebalance: boolean
+  tickers: string[]
+}
+
+/** P4: today's holdings and the benchmark over the last year, indexed to 100. */
+export interface PerformancePoint {
+  date: string
+  portfolio: number
+  benchmark?: number | null
 }
 
 export interface HoldingPerformance {
@@ -478,6 +500,8 @@ export interface PortfolioAnalysisResponse {
   unrealized_pnl_percent: number
   total_stock_move_pnl_base: number
   total_fx_move_pnl_base: number
+  total_stock_move_pnl_percent?: number
+  total_fx_move_pnl_percent?: number
   holdings: HoldingPerformance[]
   allocation: PortfolioAllocationBreakdown
   risk: PortfolioRiskMetrics
@@ -486,6 +510,9 @@ export interface PortfolioAnalysisResponse {
   market_value_base?: number | null
   market_weight_percent?: number | null
   cost_fx_note?: string | null
+  sleeves?: PortfolioSleeve[]
+  performance?: PerformancePoint[]
+  performance_benchmark?: string | null
 }
 
 export interface AuthUserProfile {
