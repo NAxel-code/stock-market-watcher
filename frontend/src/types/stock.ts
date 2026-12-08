@@ -584,19 +584,30 @@ export interface MacroIntelligenceResponse {
   }>
 }
 
+export interface NewsArticle {
+  title: string
+  link: string
+  source: string
+  published_at: string | null
+  published_display: string
+  tags: string[]
+  market: 'US' | 'SGX' | 'IDX'
+}
+
+/** A feed that did not answer, named so the page can say which headlines are missing. */
+export interface UnavailableFeed {
+  source: string
+  market: 'US' | 'SGX' | 'IDX'
+  reason: string
+}
+
 export interface NewsFeedResponse {
   as_of: string
   lens: string
+  market: 'GLOBAL' | 'US' | 'SGX' | 'IDX'
   count: number
-  articles: Array<{
-    title: string
-    link: string
-    source: string
-    published_at: string | null
-    published_display: string
-    tags: string[]
-    market?: 'US' | 'SGX' | 'IDX'
-  }>
+  articles: NewsArticle[]
+  unavailable_feeds: UnavailableFeed[]
 }
 
 /** One calendar row; every event names its source (Yahoo Finance, a central bank, an exchange holiday list). */

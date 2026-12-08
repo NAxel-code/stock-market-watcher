@@ -8,6 +8,7 @@ from app.models.schemas import (
     MarketStatusResponse,
     MarketSummaryResponse,
     MoversResponse,
+    NewsFeedResponse,
     ScreenerResponse,
     SectorsResponse,
 )
@@ -81,13 +82,13 @@ def get_macro_intelligence(response: Response, market: str = MARKET_QUERY):
     return intelligence.get_live_macro_data(market=parse_market(market))
 
 
-@router.get("/news")
+@router.get("/news", response_model=NewsFeedResponse)
 def get_news_feed(
     response: Response,
     lens: str = Query(default="ALL", description="Topic lens: ALL, TECH, MACRO, MARKETS"),
     market: str = MARKET_QUERY,
 ):
-    """Live financial headlines & source links aggregated from Yahoo Finance, CNBC, and Google News RSS."""
+    """Headlines from each market's RSS feeds, newest first; feeds that did not answer are listed by name."""
     response.headers["Cache-Control"] = "public, max-age=180, s-maxage=180"
     return intelligence.get_live_news_feed(lens=lens, market=parse_market(market))
 
