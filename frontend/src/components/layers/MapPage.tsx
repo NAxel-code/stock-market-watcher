@@ -9,50 +9,111 @@ import { MARKETS, MARKET_META, layerToMarket, type Layer, type Market } from '@/
 import type { LayerStockRow } from '@/types/stock'
 import { useUIStore } from '@/stores/useUIStore'
 import { cn } from '@/lib/utils'
+import { squarify } from '@/lib/treemap'
 
 type Mode = '1D' | 'HIGH'
 
-function tileTone(metric: number): string {
+// A metric the API did not send (e.g. no 52-week high) gets the neutral tone, not the tone of 0%.
+function tileTone(metric: number | null | undefined): string {
+  if (metric === null || metric === undefined) return 'bg-[#121215] border-[#222226]'
   if (metric >= 3) return 'bg-emerald-950/45 border-emerald-800/50'
   if (metric >= 0) return 'bg-[#121215] border-[#222226]'
   if (metric <= -10) return 'bg-red-950/45 border-red-900/50'
   return 'bg-red-950/20 border-red-900/35'
 }
 
+/** Width / height of each market's map box; the layout uses the same ratio so tiles come out near square. */
+const ASPECT = 2
+
+function metricOf(r: LayerStockRow, mode: Mode): number | null | undefined {
+  return mode === '1D' ? r.change_percent : r.distance_from_52w_high
+}
+
+function metricText(v: number | null | undefined): string {
+  return v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}%`
+}
+
+/**
+ * P7: tiles sized by market cap (squarified treemap), in the market's own listing currency. A name the
+ * source sent no market cap for is listed under the map, not drawn at a guessed size.
+ */
 function Tiles({
   rows,
   mode,
   selected,
   onSelect,
+  isId,
 }: {
   rows: LayerStockRow[]
   mode: Mode
   selected?: string
   onSelect: (t: string) => void
+  isId: boolean
 }) {
+  const tiles = useMemo(() => squarify(rows, (r) => r.market_cap ?? 0, ASPECT), [rows])
+  const unsized = rows.filter((r) => !(r.market_cap && r.market_cap > 0))
+  if (rows.length === 0) {
+    return <p className="py-6 text-center text-sm text-[#71717a]">{isId ? 'Tidak ada data.' : 'Nothing to show.'}</p>
+  }
   return (
-    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-      {rows.map((r) => {
-        const metric = mode === '1D' ? r.change_percent : r.distance_from_52w_high ?? 0
-        return (
-          <button
-            key={r.ticker}
-            type="button"
-            onClick={() => onSelect(r.ticker)}
-            className={cn(
-              'flex min-h-[78px] flex-col justify-between rounded border p-2.5 text-left transition-colors',
-              tileTone(metric),
-              selected === r.ticker ? 'ring-1 ring-[#f4f4f5]' : 'hover:border-[#3f3f46]'
-            )}
-          >
-            <div>
-              <div className="font-mono text-sm font-semibold text-[#f4f4f5]">{r.ticker.replace(/\.(JK|SI)$/, '')}</div>
-              <div className="truncate text-[10px] text-[#71717a]">{r.sector}</div>
-            </div>
-            <Change value={metric} className="text-xs" />
-          </button>
-        )
-      })}
+    <div className="space-y-2">
+      {tiles.length > 0 && (
+        <div className="relative aspect-[2/1] w-full" data-testid="treemap">
+          {tiles.map(({ item: r, x, y, w, h }) => {
+            const metric = metricOf(r, mode)
+            const label = w >= 0.07 && h >= 0.1
+            return (
+              <div
+                key={r.ticker}
+                className="absolute p-px"
+                style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelect(r.ticker)}
+                  aria-label={`${r.ticker} ${metricText(metric)}`}
+                  title={`${r.ticker} · ${r.name} · ${metricText(metric)}`}
+                  data-testid={`tile-${r.ticker}`}
+                  className={cn(
+                    'flex h-full w-full flex-col justify-between overflow-hidden rounded-sm border p-1.5 text-left transition-colors',
+                    tileTone(metric),
+                    selected === r.ticker ? 'ring-1 ring-inset ring-[#f4f4f5]' : 'hover:border-[#3f3f46]'
+                  )}
+                >
+                  {label && (
+                    <span className="truncate font-mono text-xs font-semibold text-[#f4f4f5]">{r.ticker.replace(/\.(JK|SI)$/, '')}</span>
+                  )}
+                  {label && h >= 0.2 && <Change value={metric} className="text-[11px]" />}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {unsized.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-[11px] text-[#71717a]">
+            {isId ? 'Tanpa kap. pasar dari sumber, jadi tidak di peta:' : 'No market cap from the source, so not on the map:'}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {unsized.map((r) => (
+              <button
+                key={r.ticker}
+                type="button"
+                onClick={() => onSelect(r.ticker)}
+                data-testid={`unsized-${r.ticker}`}
+                className={cn(
+                  'rounded-sm border px-2 py-1 font-mono text-xs text-[#e4e4e7]',
+                  tileTone(metricOf(r, mode)),
+                  selected === r.ticker ? 'ring-1 ring-inset ring-[#f4f4f5]' : 'hover:border-[#3f3f46]'
+                )}
+              >
+                {r.ticker.replace(/\.(JK|SI)$/, '')} <Change value={metricOf(r, mode)} className="text-[11px]" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -104,11 +165,11 @@ export function MapPage({ layer }: { layer: Layer }) {
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
             {markets.map((m) => (
-              <Panel key={m} eyebrow={`${MARKET_META[m].exchange} · ${MARKET_META[m].currency}`} title={MARKET_META[m].name[language]}>
+              <Panel key={m} eyebrow={`${MARKET_META[m].exchange} · ${MARKET_META[m].currency} · ${isId ? 'luas = kap. pasar' : 'area = market cap'}`} title={MARKET_META[m].name[language]}>
                 {isLoading ? (
                   <LoadingRows rows={4} />
                 ) : (
-                  <Tiles rows={byMarket.get(m) ?? []} mode={mode} selected={selected?.ticker} onSelect={setSelectedTicker} />
+                  <Tiles rows={byMarket.get(m) ?? []} mode={mode} selected={selected?.ticker} onSelect={setSelectedTicker} isId={isId} />
                 )}
               </Panel>
             ))}
