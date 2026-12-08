@@ -131,6 +131,14 @@ describe('P1: company blocks come from the API for this ticker', () => {
     expect(screen.getByText('No upcoming date')).toBeInTheDocument()
   })
 
+  it('leaves out the EPS column when the source sends no EPS', () => {
+    const results = companyData.results.data as { items: { eps_diluted: number | null }[] }
+    companyData.results = { data: { ...results, items: results.items.map((q) => ({ ...q, eps_diluted: null })) }, isError: false }
+    render(<StockDetailClient ticker="BBCA.JK" />)
+    expect(screen.getByText('Rp 26.00 T')).toBeInTheDocument()
+    expect(screen.queryByText('Diluted EPS')).toBeNull()
+  })
+
   it('says the block is not connected when the API does not answer', () => {
     companyData.news = { data: undefined, isError: true }
     render(<StockDetailClient ticker="BBCA.JK" />)

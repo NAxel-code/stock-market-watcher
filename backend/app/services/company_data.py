@@ -81,10 +81,13 @@ def results(ticker: str) -> dict:
         def row(name: str, col: Any) -> float | None:
             return _num(stmt.at[name, col]) if name in stmt.index else None
 
+        # yfinance 1.7 sends "Operating Revenue" and no "Total Revenue" row for these names (AAPL, D05.SI, BBCA.JK).
+        revenue_row = "Total Revenue" if "Total Revenue" in stmt.index else "Operating Revenue"
+
         items = [
             {
                 "period_end": col.date().isoformat(),
-                "revenue": row("Total Revenue", col),
+                "revenue": row(revenue_row, col),
                 "net_income": row("Net Income", col),
                 "eps_diluted": row("Diluted EPS", col),
             }

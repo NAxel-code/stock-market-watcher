@@ -40,6 +40,17 @@ def test_results_come_from_the_tickers_own_statement() -> None:
     assert res["next_earnings"] == "2027-02-10" and res["next_ex_dividend"] == "2026-12-20"
 
 
+def test_revenue_from_operating_revenue_when_total_revenue_is_absent() -> None:
+    col = pd.Timestamp("2026-09-30")
+    tk = MagicMock()
+    tk.quarterly_income_stmt = pd.DataFrame({col: [3.02e13, 1.57e13]}, index=["Operating Revenue", "Net Income"])
+    tk.get_info.return_value = {"financialCurrency": "IDR"}
+    tk.calendar = {}
+    with patch("app.services.company_data.yf.Ticker", return_value=tk):
+        res = company_data.results("BBCA.JK")
+    assert res["items"] == [{"period_end": "2026-09-30", "revenue": 3.02e13, "net_income": 1.57e13, "eps_diluted": None}]
+
+
 def test_past_calendar_dates_are_not_next() -> None:
     tk = MagicMock()
     tk.quarterly_income_stmt = _statement()

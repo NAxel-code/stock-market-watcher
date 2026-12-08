@@ -69,6 +69,8 @@ export function NextEarningsCard({ ticker, isId }: { ticker: string; isId: boole
 
 function ResultsCard({ ticker, isId }: { ticker: string; isId: boolean }) {
   const { data, isError } = useStockResults(ticker)
+  // The source may send no EPS at all (yfinance 1.7 has no Diluted EPS row): then the column is left out.
+  const hasEps = data?.items.some((q) => q.eps_diluted !== null && q.eps_diluted !== undefined) ?? false
   return (
     <Card kicker={isId ? 'HASIL KUARTALAN' : 'QUARTERLY RESULTS'} title={isId ? 'Empat kuartal terakhir' : 'Last four quarters'} className="lg:col-span-2">
       {!data ? (
@@ -83,7 +85,7 @@ function ResultsCard({ ticker, isId }: { ticker: string; isId: boolean }) {
                 <th className="py-1 font-normal">{isId ? 'Akhir kuartal' : 'Quarter end'}</th>
                 <th className="py-1 font-normal text-right">{isId ? 'Pendapatan' : 'Revenue'}</th>
                 <th className="py-1 font-normal text-right">{isId ? 'Laba bersih' : 'Net income'}</th>
-                <th className="py-1 font-normal text-right">{isId ? 'EPS dilusian' : 'Diluted EPS'}</th>
+                {hasEps && <th className="py-1 font-normal text-right">{isId ? 'EPS dilusian' : 'Diluted EPS'}</th>}
               </tr>
             </thead>
             <tbody>
@@ -92,9 +94,11 @@ function ResultsCard({ ticker, isId }: { ticker: string; isId: boolean }) {
                   <td className="py-1 text-[#a1a1aa]">{formatDay(q.period_end)}</td>
                   <td className="py-1 text-right text-[#f4f4f5]">{formatStatementAmount(q.revenue, data.currency)}</td>
                   <td className="py-1 text-right text-[#f4f4f5]">{formatStatementAmount(q.net_income, data.currency)}</td>
-                  <td className="py-1 text-right text-[#f4f4f5]">
-                    {q.eps_diluted === null || q.eps_diluted === undefined ? '—' : formatCurrency(q.eps_diluted, data.currency ?? null)}
-                  </td>
+                  {hasEps && (
+                    <td className="py-1 text-right text-[#f4f4f5]">
+                      {q.eps_diluted === null || q.eps_diluted === undefined ? '—' : formatCurrency(q.eps_diluted, data.currency ?? null)}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
