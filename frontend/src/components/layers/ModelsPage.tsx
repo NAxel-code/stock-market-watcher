@@ -133,20 +133,20 @@ function ModelsContent({ layer }: { layer: Layer }) {
             <div className="p-3 rounded bg-[#141418] border border-[#222226]">
               <div className="text-[10px] text-[#71717a] uppercase font-bold">TOP 3 WEIGHT</div>
               <div className="text-2xl font-bold text-emerald-400 mt-1 tabular-nums">
-                {data ? `${data.concentration.top3_pct.toFixed(1)}%` : '—'}
+                {data?.concentration ? `${data.concentration.top3_pct.toFixed(1)}%` : '—'}
               </div>
               <div className="text-[10px] text-[#a1a1aa] mt-1 truncate">
-                {data ? data.concentration.top3_tickers.join(' · ') : 'Loading...'}
+                {data ? (data.concentration?.top3_tickers.join(' · ') ?? data.portfolio_status?.reason ?? 'Not connected') : 'Loading...'}
               </div>
             </div>
 
             <div className="p-3 rounded bg-[#141418] border border-[#222226]">
               <div className="text-[10px] text-[#71717a] uppercase font-bold">LARGEST POSITION</div>
               <div className="text-2xl font-bold text-amber-400 mt-1 tabular-nums">
-                {data ? `${data.concentration.largest_pct.toFixed(1)}%` : '—'}
+                {data?.concentration ? `${data.concentration.largest_pct.toFixed(1)}%` : '—'}
               </div>
               <div className="text-[10px] text-[#a1a1aa] mt-1">
-                {data?.concentration.largest_ticker || '—'} · 12% TRIM RULE
+                {data?.concentration?.largest_ticker || '—'} · 12% TRIM RULE
               </div>
             </div>
 
@@ -154,9 +154,11 @@ function ModelsContent({ layer }: { layer: Layer }) {
               <div className="text-[10px] text-[#71717a] uppercase font-bold">LIVE CURRENCY EXPOSURE</div>
               <div className="text-xs font-bold text-[#f4f4f5] mt-2 flex flex-wrap gap-3">
                 {data
-                  ? Object.entries(data.concentration.by_currency).map(([curr, pct]) => (
-                      <span key={curr}>{curr} {pct.toFixed(1)}%</span>
-                    ))
+                  ? data.concentration
+                    ? Object.entries(data.concentration.by_currency).map(([curr, pct]) => (
+                        <span key={curr}>{curr} {pct.toFixed(1)}%</span>
+                      ))
+                    : 'Not connected'
                   : 'Loading...'}
               </div>
             </div>
@@ -169,7 +171,7 @@ function ModelsContent({ layer }: { layer: Layer }) {
         <div className="pb-2 border-b border-[#222226]">
           <div className="text-[10px] uppercase text-[#71717a]">FIRST-ORDER: LIVE WEIGHT × SHOCK</div>
           <h2 className="text-sm font-bold text-[#f4f4f5]">
-            Stress tests {data ? `ON ${formatCurrency(data.total_value_base, baseCurrency)} PORTFOLIO` : ''}
+            Stress tests {data?.total_value_base != null ? `ON ${formatCurrency(data.total_value_base, baseCurrency)} PORTFOLIO` : ''}
           </h2>
         </div>
 

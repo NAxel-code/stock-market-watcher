@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.core.security import require_admin
 from app.models.schemas import (
@@ -54,7 +54,10 @@ def convert_currency(
     to_currency: str = Query(default="IDR", description="Target 3-letter currency code"),
 ):
     """Unified FX conversion endpoint using live rates and triangulation."""
-    return data_collector.convert_fx(amount, from_currency, to_currency)
+    try:
+        return data_collector.convert_fx(amount, from_currency, to_currency)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/health")

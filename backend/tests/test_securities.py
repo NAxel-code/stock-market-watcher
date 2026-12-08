@@ -25,7 +25,8 @@ def test_get_security_master_filter_by_exchange():
     sgx_data = res_sgx.json()
     for s in sgx_data["securities"]:
         assert s["exchange"] == "SGX"
-        assert s["currency"] == "SGD"
+        # Hongkong Land, Jardine Matheson and DFI Retail are quoted in USD on SGX.
+        assert s["currency"] == ("USD" if s["ticker"] in {"H78.SI", "J36.SI", "D01.SI"} else "SGD")
 
     # Filter IDX
     res_idx = client.get("/api/v1/securities/master?exchange=IDX")

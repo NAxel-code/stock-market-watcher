@@ -21,6 +21,7 @@ from app.models.schemas import (
     UnusualMover,
     YieldCurvePoint,
 )
+from app.services import fx
 from app.services.yahoo_finance import get_batch_quotes, get_quote
 
 logger = logging.getLogger(__name__)
@@ -51,11 +52,7 @@ ETFS_CONFIG = [
 
 # 3. MACRO FX CONFIG
 FX_CONFIG = [
-    {"ticker": "USDSGD=X", "name": "USD / SGD", "source": "MAS / Interbank", "unit": "SGD", "fallback_price": 1.3465, "fallback_chg": -0.0012, "fallback_pct": -0.09},
-    {"ticker": "USDIDR=X", "name": "USD / IDR", "source": "Bank Indonesia JISDOR", "unit": "IDR", "fallback_price": 15875.0, "fallback_chg": -25.0, "fallback_pct": -0.16},
-    {"ticker": "USDJPY=X", "name": "USD / JPY", "source": "Bank of Japan / Interbank", "unit": "JPY", "fallback_price": 154.20, "fallback_chg": 0.35, "fallback_pct": 0.23},
-    {"ticker": "SGDIDR=X", "name": "SGD / IDR", "source": "MAS / BI Cross", "unit": "IDR", "fallback_price": 11790.0, "fallback_chg": -15.0, "fallback_pct": -0.13},
-    {"ticker": "SGDJPY=X", "name": "SGD / JPY", "source": "Interbank Cross", "unit": "JPY", "fallback_price": 114.52, "fallback_chg": 0.12, "fallback_pct": 0.10},
+    # Currency pairs come from the FX service (D4), see _fx_rows(); only the dollar index is quoted here.
     {"ticker": "DX-Y.NYB", "name": "US Dollar Index (DXY)", "source": "ICE / NYBOT", "unit": "pts", "fallback_price": 106.85, "fallback_chg": 0.22, "fallback_pct": 0.21},
 ]
 
@@ -137,6 +134,26 @@ def _build_instrument(cfg: dict[str, Any], category: str, now_iso: str, quotes_d
     )
 
 
+def _fx_rows() -> list[MarketInstrument]:
+    """FX pairs from the one FX snapshot; a pair that is not connected is left out, never faked."""
+    snap = fx.snapshot()
+    return [
+        MarketInstrument(
+            ticker=p["pair"].replace("/", "") + "=X",
+            name=p["pair"].replace("/", " / "),
+            category="FX",
+            current_price=round(p["rate"], 4),
+            change=round(p["change"] or 0.0, 4),
+            change_percent=round(p["change_percent"] or 0.0, 2),
+            unit=p["to_currency"],
+            as_of=p["as_of"],
+            source=f"{snap['source']} ({'derived from ' + ' and '.join(p['derived_from']) if len(p['derived_from']) > 1 else p['derived_from'][0]})",
+        )
+        for p in snap["pairs"]
+        if p["status"] == "ok" and p["pair"] != "EUR/USD"
+    ]
+
+
 def compute_unusual_movers() -> list[UnusualMover]:
     """
     Computes unusual moves defined as:
@@ -204,7 +221,7 @@ def get_markets_overview() -> MarketsOverviewResponse:
 
     indices = [_build_instrument(cfg, "INDEX", now_iso, quotes_dict) for cfg in INDICES_CONFIG]
     etfs = [_build_instrument(cfg, "ETF", now_iso, quotes_dict) for cfg in ETFS_CONFIG]
-    fx_rates = [_build_instrument(cfg, "FX", now_iso, quotes_dict) for cfg in FX_CONFIG]
+    fx_rates = _fx_rows() + [_build_instrument(cfg, "FX", now_iso, quotes_dict) for cfg in FX_CONFIG]
     commodities = [_build_instrument(cfg, "COMMODITY", now_iso, quotes_dict) for cfg in COMMODITIES_CONFIG]
     unusual_moves = compute_unusual_movers()
 

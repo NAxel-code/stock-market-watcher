@@ -3,6 +3,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from app.services import fx
 from app.services import yahoo_finance as yf_service
 
 logger = logging.getLogger("stockpulse")
@@ -23,83 +24,19 @@ _cached_market_snapshot: dict[str, Any] = {}
 
 
 def convert_fx(amount: float, from_currency: str, to_currency: str) -> dict[str, Any]:
-    """
-    Unified backend FX conversion engine.
-    Calculates direct, inverse, or cross-rate triangulation via live rates.
-    """
+    """Convert with the FX service (D4). Raises fx.FXUnavailable when a rate is not connected; never 1:1."""
     from_curr = from_currency.strip().upper()
     to_curr = to_currency.strip().upper()
-
-    if from_curr == to_curr:
-        return {
-            "amount": amount,
-            "from_currency": from_curr,
-            "to_currency": to_curr,
-            "rate": 1.0,
-            "converted_amount": amount,
-            "as_of": datetime.now(UTC).isoformat(),
-        }
-
-    rates_resp = yf_service.get_live_fx_rates()
-    rates_map = {item.pair: item.rate for item in rates_resp.rates}
-
-    # Direct pair
-    direct_pair = f"{from_curr}/{to_curr}"
-    if direct_pair in rates_map:
-        rate = rates_map[direct_pair]
-        return {
-            "amount": amount,
-            "from_currency": from_curr,
-            "to_currency": to_curr,
-            "rate": rate,
-            "converted_amount": round(amount * rate, 4 if rate < 100 else 2),
-            "as_of": rates_resp.as_of,
-        }
-
-    # Inverse pair
-    inverse_pair = f"{to_curr}/{from_curr}"
-    if inverse_pair in rates_map and rates_map[inverse_pair] > 0:
-        rate = 1.0 / rates_map[inverse_pair]
-        return {
-            "amount": amount,
-            "from_currency": from_curr,
-            "to_currency": to_curr,
-            "rate": rate,
-            "converted_amount": round(amount * rate, 4 if rate < 100 else 2),
-            "as_of": rates_resp.as_of,
-        }
-
-    # Triangulation via USD
-    # 1. from -> USD
-    rate_from_usd = 1.0 if from_curr == "USD" else None
-    if f"USD/{from_curr}" in rates_map and rates_map[f"USD/{from_curr}"] > 0:
-        rate_from_usd = 1.0 / rates_map[f"USD/{from_curr}"]
-
-    # 2. USD -> to
-    rate_usd_to = 1.0 if to_curr == "USD" else None
-    if f"USD/{to_curr}" in rates_map:
-        rate_usd_to = rates_map[f"USD/{to_curr}"]
-
-    if rate_from_usd is not None and rate_usd_to is not None:
-        triangulated_rate = rate_from_usd * rate_usd_to
-        return {
-            "amount": amount,
-            "from_currency": from_curr,
-            "to_currency": to_curr,
-            "rate": triangulated_rate,
-            "converted_amount": round(amount * triangulated_rate, 4 if triangulated_rate < 100 else 2),
-            "as_of": rates_resp.as_of,
-        }
-
-    # Fallback to 1:1 if rate cannot be resolved
+    quote = fx.rate(from_curr, to_curr)
+    rate = quote["rate"]
     return {
         "amount": amount,
         "from_currency": from_curr,
         "to_currency": to_curr,
-        "rate": 1.0,
-        "converted_amount": amount,
-        "as_of": datetime.now(UTC).isoformat(),
-        "warning": f"Unable to resolve cross-rate for {from_curr} to {to_curr}",
+        "rate": rate,
+        "converted_amount": round(amount * rate, 4 if rate < 100 else 2),
+        "as_of": quote["as_of"],
+        "source": quote["source"],
     }
 
 

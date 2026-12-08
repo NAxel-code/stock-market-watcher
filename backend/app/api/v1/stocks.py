@@ -8,6 +8,7 @@ from app.models.schemas import (
     StockQuoteResponse,
     StockSearchResult,
 )
+from app.services import company_data
 from app.services import yahoo_finance as yf_service
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
@@ -76,3 +77,24 @@ def get_technical_desk_backtest(
         period=period,
         initial_capital=initial_capital,
     )
+
+
+@router.get("/{ticker}/results")
+def get_results(ticker: str, response: Response) -> dict:
+    """Last four quarters (revenue, net income, diluted EPS) and the next earnings date, with source (D1)."""
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return company_data.results(ticker)
+
+
+@router.get("/{ticker}/news")
+def get_stock_news(ticker: str, response: Response) -> dict:
+    """Headlines for this ticker only, with source (D1)."""
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return company_data.news(ticker)
+
+
+@router.get("/{ticker}/filings")
+def get_filings(ticker: str, response: Response) -> dict:
+    """Regulatory filings: SEC EDGAR for US listings; SGX/IDX not connected yet (D1)."""
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    return company_data.filings(ticker)

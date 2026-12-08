@@ -3,6 +3,7 @@
 Uses free, zero-API-key live sources:
 - US Treasury Daily Par Yield Curve CSV (home.treasury.gov) with yfinance (^IRX/^FVX/^TNX/^TYX) fallback
 - Monetary Authority of Singapore (MAS) SORA overnight API (eservices.mas.gov.sg)
+- Bank Indonesia BI-Rate table (bi.go.id), with a hand-entered rate when the page cannot be read
 - World Bank CPI YoY API (api.worldbank.org)
 - Yahoo Finance, CNBC, and Google News RSS feeds for live financial headlines
 - yfinance corporate calendar (.calendar) for upcoming earnings and ex-dividend dates
@@ -12,6 +13,7 @@ Uses free, zero-API-key live sources:
 import csv
 import io
 import logging
+import re
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
@@ -23,6 +25,8 @@ import httpx
 import yfinance as yf
 from cachetools import TTLCache
 
+from app.services import macro_calendar
+from app.services.fx import FXUnavailable
 from app.services.market_universe import MarketParam, markets_for, tickers_for
 
 logger = logging.getLogger(__name__)
@@ -109,23 +113,58 @@ def _fetch_us_treasury_curve() -> dict[str, Any]:
 
 
 def _fetch_mas_sora() -> dict[str, Any]:
-    """Fetch live Singapore Overnight Rate Average (SORA) from MAS open API."""
+    """Live SORA from the MAS open API (D3). No typed-in rate: when MAS does not answer, the reason is returned."""
     url = "https://eservices.mas.gov.sg/api/action/datastore/search.json?resource_id=9a0bf149-308c-4bd2-832d-76c8e6cb47ed&limit=5&sort=end_of_day%20desc"
+    reason = "MAS open API returned no SORA records"
     try:
         with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
             resp = client.get(url)
-            if resp.status_code == 200:
+            if resp.status_code != 200:
+                reason = f"MAS open API answered HTTP {resp.status_code}"
+            elif "json" not in resp.headers.get("content-type", ""):
+                reason = "MAS open API is serving its maintenance page"
+            else:
                 records = resp.json().get("result", {}).get("records", [])
-                if records:
+                if records and records[0].get("sora"):
                     rec = records[0]
-                    return {
-                        "sora_pct": round(float(rec["sora"]), 3) if rec.get("sora") else None,
-                        "as_of": rec.get("end_of_day"),
-                        "source": "MAS Open API",
-                    }
+                    return {"sora_pct": round(float(rec["sora"]), 3), "as_of": rec.get("end_of_day"),
+                            "source": "MAS Open API", "reason": None}
     except Exception as exc:
         logger.debug("MAS SORA fetch failed: %s", exc)
-    return {"sora_pct": None, "as_of": None, "source": "MAS Open API (Unavailable)"}
+        reason = f"MAS open API request failed: {type(exc).__name__}"
+    return {"sora_pct": None, "as_of": None, "source": "MAS Open API", "reason": reason}
+
+
+BI_RATE_URL = "https://www.bi.go.id/id/statistik/indikator/bi-rate.aspx"
+# Entered by hand from BI's BI-Rate table (read 8 Dec 2026). Served, labelled "manual", only when the page cannot
+# be read; update it after each RDG decision.
+BI_RATE_MANUAL = {
+    "value_pct": 6.00,
+    "as_of": "2026-11-18",
+    "source_url": "https://www.bi.go.id/id/publikasi/ruang-media/news-release/Pages/sp_2825426.aspx",
+}
+_ID_MONTHS = {m: i for i, m in enumerate(
+    ("januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober",
+     "november", "desember"), start=1)}
+_BI_ROW = re.compile(r"<tbody>.*?<td[^>]*>\s*(\d{1,2}) (\w+) (\d{4})\s*</td>\s*<td[^>]*>\s*([\d.,]+)\s*%", re.S)
+
+
+def _fetch_bi_rate() -> dict[str, Any]:
+    """BI-Rate from the latest row of Bank Indonesia's own BI-Rate table (D3); the hand-entered rate if unreadable."""
+    try:
+        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+            resp = client.get(BI_RATE_URL)
+        m = _BI_ROW.search(resp.text) if resp.status_code == 200 else None
+        if m:
+            day, month, year, value = m.groups()
+            as_of = date(int(year), _ID_MONTHS[month.lower()], int(day)).isoformat()
+            return {"value_pct": float(value.replace(",", ".")), "as_of": as_of, "source": "Bank Indonesia",
+                    "source_url": BI_RATE_URL, "status": "connected", "reason": None}
+        reason = f"BI-Rate table not found (HTTP {resp.status_code})"
+    except Exception as exc:
+        logger.debug("BI-Rate fetch failed: %s", exc)
+        reason = f"BI-Rate page request failed: {type(exc).__name__}"
+    return {**BI_RATE_MANUAL, "source": "Bank Indonesia (entered by hand)", "status": "manual", "reason": reason}
 
 
 def _fetch_world_bank_cpi() -> list[dict[str, Any]]:
@@ -175,8 +214,10 @@ def _fetch_fed_target_upper() -> dict[str, Any] | None:
     return None
 
 
-def _central_banks(markets: tuple[str, ...], fed: dict[str, Any] | None, mas: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Policy-rate rows per market. Rows without a free live source are marked not_connected (never filled in)."""
+def _central_banks(
+    markets: tuple[str, ...], fed: dict[str, Any] | None, mas: dict[str, Any] | None, bi: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """Policy-rate rows per market: connected, manual (entered by hand, with source and date) or not_connected."""
     rows: list[dict[str, Any]] = []
     if "US" in markets:
         rows.append({
@@ -198,16 +239,18 @@ def _central_banks(markets: tuple[str, ...], fed: dict[str, Any] | None, mas: di
             "as_of": mas.get("as_of") if mas else None,
             "source": "MAS Open API",
             "status": "connected" if sora is not None else "not_connected",
+            "reason": mas.get("reason") if mas else None,
         })
     if "IDX" in markets:
         rows.append({
             "market": "IDX",
             "bank": "Bank Indonesia",
             "indicator": "BI-Rate",
-            "value_pct": None,
-            "as_of": None,
-            "source": None,
-            "status": "not_connected",
+            "value_pct": bi["value_pct"] if bi else None,
+            "as_of": bi["as_of"] if bi else None,
+            "source": bi["source"] if bi else None,
+            "status": bi["status"] if bi else "not_connected",
+            "reason": bi["reason"] if bi else None,
         })
     return rows
 
@@ -222,16 +265,18 @@ def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     markets = markets_for(market)
     fx_symbols = ["USDSGD=X", "USDIDR=X", "USDJPY=X", "DX-Y.NYB"] if market == "GLOBAL" else _FX_FOR[market]
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         f_treasury = pool.submit(_fetch_us_treasury_curve) if "US" in markets else None
         f_fed = pool.submit(_fetch_fed_target_upper) if "US" in markets else None
         f_mas = pool.submit(_fetch_mas_sora) if "SGX" in markets else None
+        f_bi = pool.submit(_fetch_bi_rate) if "IDX" in markets else None
         f_cpi = pool.submit(_fetch_world_bank_cpi)
         f_fx = pool.submit(yf_service.get_batch_quotes, fx_symbols)
 
         treasury = f_treasury.result() if f_treasury else None
         fed = f_fed.result() if f_fed else None
         mas = f_mas.result() if f_mas else None
+        bi = f_bi.result() if f_bi else None
         cpi = f_cpi.result()
         fx_quotes = f_fx.result()
 
@@ -253,7 +298,7 @@ def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
         "treasury": treasury,
         "mas": mas,
         "inflation": cpi,
-        "central_banks": _central_banks(markets, fed, mas),
+        "central_banks": _central_banks(markets, fed, mas, bi),
         "fx": fx_cards,
     }
     _macro_cache[market] = data
@@ -319,6 +364,11 @@ _NEWS_FEEDS: dict[str, list[tuple[str, str, str]]] = {
     ],
     "SGX": [
         ("https://news.google.com/rss/search?q=(SGX+OR+%22Straits+Times+Index%22+OR+%22MAS+Singapore%22)+stocks&hl=en-SG&gl=SG&ceid=SG:en", "Google News", "MARKETS"),
+        # D7: Singapore newsrooms and per-stock headlines for the largest STI names.
+        ("https://www.businesstimes.com.sg/rss/companies-markets", "The Business Times", "MARKETS"),
+        ("https://www.straitstimes.com/news/business/rss.xml", "The Straits Times", "MARKETS"),
+        ("https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936", "CNA", "MARKETS"),
+        ("https://feeds.finance.yahoo.com/rss/2.0/headline?s=D05.SI,O39.SI,U11.SI,Z74.SI,C38U.SI&region=SG&lang=en-SG", "Yahoo Finance", "MARKETS"),
     ],
     "IDX": [
         ("https://news.google.com/rss/search?q=(IHSG+OR+%22Bursa+Efek+Indonesia%22+OR+%22Bank+Indonesia%22)+saham&hl=id&gl=ID&ceid=ID:id", "Google News", "MARKETS"),
@@ -423,7 +473,7 @@ def _fetch_ticker_calendar(sym: str) -> list[dict[str, Any]]:
 
 
 def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
-    """Quarter tracker plus upcoming earnings & ex-dividend events for a market layer's universe."""
+    """Quarter tracker plus upcoming earnings, ex-dividend and macro events (D2) for a market layer."""
     if market in _calendar_cache:
         return _calendar_cache[market]
 
@@ -447,6 +497,7 @@ def get_live_calendar_events(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=6) as pool:
         for res in pool.map(_fetch_ticker_calendar, watched):
             events.extend(res)
+    events.extend(macro_calendar.upcoming(tuple(markets_for(market)), today))
 
     events.sort(key=lambda e: e["date_iso"])
 
@@ -534,79 +585,92 @@ def get_live_models_overview(base_currency: str = "USD", market: MarketParam = "
     with ThreadPoolExecutor(max_workers=len(trend_universe)) as pool:
         trend_signals = list(pool.map(_compute_10m_signal, trend_universe))
 
-    # Live portfolio concentration & first-order stress tests
-    analysis = portfolio_engine.analyze_portfolio(
-        holdings=portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO,
-        base_currency=currency,
-    )
-    sorted_holdings = sorted(analysis.holdings, key=lambda h: h.weight_percent, reverse=True)
-    top3 = sorted_holdings[:3]
-    top3_pct = round(sum(h.weight_percent for h in top3), 1)
-    largest = sorted_holdings[0] if sorted_holdings else None
-
-    usd_weight = analysis.allocation.by_currency.get("USD", 0.0)
-    us_tech_weight = sum(
-        h.weight_percent for h in analysis.holdings
-        if h.holding.exchange == "US" and (h.holding.sector or "") == "Technology"
-    )
-    sg_bank_weight = sum(
-        h.weight_percent for h in analysis.holdings
-        if h.holding.exchange == "SGX" and "Financial" in (h.holding.sector or "")
-    )
-    idx_weight = sum(
-        h.weight_percent for h in analysis.holdings
-        if h.holding.exchange == "IDX"
-    )
-
-    total_val = analysis.total_value_base
-    stress_tests = [
-        {
-            "scenario": "USD falls 5% vs base",
-            "market": "US",
-            "hits": f"USD exposure ({usd_weight:.1f}%)",
-            "portfolio_pct": round(-0.05 * usd_weight, 2),
-            "impact_base": round(-0.05 * (usd_weight / 100.0) * total_val, 2),
-        },
-        {
-            "scenario": "US Tech falls 20%",
-            "market": "US",
-            "hits": f"US Tech holdings ({us_tech_weight:.1f}%)",
-            "portfolio_pct": round(-0.20 * us_tech_weight, 2),
-            "impact_base": round(-0.20 * (us_tech_weight / 100.0) * total_val, 2),
-        },
-        {
-            "scenario": "SGX Banks fall 15%",
-            "market": "SGX",
-            "hits": f"SGX Financials ({sg_bank_weight:.1f}%)",
-            "portfolio_pct": round(-0.15 * sg_bank_weight, 2),
-            "impact_base": round(-0.15 * (sg_bank_weight / 100.0) * total_val, 2),
-        },
-        {
-            "scenario": "IDX Equities fall 15%",
-            "market": "IDX",
-            "hits": f"IDX exposure ({idx_weight:.1f}%)",
-            "portfolio_pct": round(-0.15 * idx_weight, 2),
-            "impact_base": round(-0.15 * (idx_weight / 100.0) * total_val, 2),
-        },
-    ]
-
-    if market != "GLOBAL":
-        stress_tests = [t for t in stress_tests if t["market"] == market]
-
     result = {
         "as_of": datetime.now(UTC).isoformat(),
         "market": market,
         "base_currency": currency,
-        "total_value_base": analysis.total_value_base,
         "trend_signals": trend_signals,
-        "concentration": {
-            "top3_pct": top3_pct,
-            "top3_tickers": [h.holding.ticker for h in top3],
-            "largest_ticker": largest.holding.ticker if largest else None,
-            "largest_pct": largest.weight_percent if largest else 0.0,
-            "by_currency": analysis.allocation.by_currency,
-        },
-        "stress_tests": stress_tests,
     }
+    try:
+        # Live portfolio concentration & first-order stress tests
+        analysis = portfolio_engine.analyze_portfolio(
+            holdings=portfolio_engine.DEFAULT_INSTITUTIONAL_PORTFOLIO,
+            base_currency=currency,
+        )
+        sorted_holdings = sorted(analysis.holdings, key=lambda h: h.weight_percent, reverse=True)
+        top3 = sorted_holdings[:3]
+        top3_pct = round(sum(h.weight_percent for h in top3), 1)
+        largest = sorted_holdings[0] if sorted_holdings else None
+
+        usd_weight = analysis.allocation.by_currency.get("USD", 0.0)
+        us_tech_weight = sum(
+            h.weight_percent for h in analysis.holdings
+            if h.holding.exchange == "US" and (h.holding.sector or "") == "Technology"
+        )
+        sg_bank_weight = sum(
+            h.weight_percent for h in analysis.holdings
+            if h.holding.exchange == "SGX" and "Financial" in (h.holding.sector or "")
+        )
+        idx_weight = sum(
+            h.weight_percent for h in analysis.holdings
+            if h.holding.exchange == "IDX"
+        )
+
+        total_val = analysis.total_value_base
+        stress_tests = [
+            {
+                "scenario": "USD falls 5% vs base",
+                "market": "US",
+                "hits": f"USD exposure ({usd_weight:.1f}%)",
+                "portfolio_pct": round(-0.05 * usd_weight, 2),
+                "impact_base": round(-0.05 * (usd_weight / 100.0) * total_val, 2),
+            },
+            {
+                "scenario": "US Tech falls 20%",
+                "market": "US",
+                "hits": f"US Tech holdings ({us_tech_weight:.1f}%)",
+                "portfolio_pct": round(-0.20 * us_tech_weight, 2),
+                "impact_base": round(-0.20 * (us_tech_weight / 100.0) * total_val, 2),
+            },
+            {
+                "scenario": "SGX Banks fall 15%",
+                "market": "SGX",
+                "hits": f"SGX Financials ({sg_bank_weight:.1f}%)",
+                "portfolio_pct": round(-0.15 * sg_bank_weight, 2),
+                "impact_base": round(-0.15 * (sg_bank_weight / 100.0) * total_val, 2),
+            },
+            {
+                "scenario": "IDX Equities fall 15%",
+                "market": "IDX",
+                "hits": f"IDX exposure ({idx_weight:.1f}%)",
+                "portfolio_pct": round(-0.15 * idx_weight, 2),
+                "impact_base": round(-0.15 * (idx_weight / 100.0) * total_val, 2),
+            },
+        ]
+
+        if market != "GLOBAL":
+            stress_tests = [t for t in stress_tests if t["market"] == market]
+
+    except FXUnavailable as exc:
+        # Portfolio figures need FX; without it they are not connected, never converted 1:1.
+        result.update(
+            total_value_base=None,
+            concentration=None,
+            stress_tests=[],
+            portfolio_status={"status": "not_connected", "reason": str(exc)},
+        )
+    else:
+        result.update(
+            total_value_base=analysis.total_value_base,
+            concentration={
+                "top3_pct": top3_pct,
+                "top3_tickers": [h.holding.ticker for h in top3],
+                "largest_ticker": largest.holding.ticker if largest else None,
+                "largest_pct": largest.weight_percent if largest else 0.0,
+                "by_currency": analysis.allocation.by_currency,
+            },
+            stress_tests=stress_tests,
+            portfolio_status={"status": "ok", "reason": None},
+        )
     _models_cache[cache_key] = result
     return result

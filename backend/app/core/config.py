@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     admin_email: str = ""
     admin_password: str = ""
     admin_totp_secret: str = ""
+    # SEC asks every EDGAR request to name a contact, e.g. "Firm Name ops@firm.com" (D1 US filings)
+    sec_user_agent: str = ""
     database_path: str = ""
     enable_alert_worker: bool = True
     alert_eval_interval_s: int = 15

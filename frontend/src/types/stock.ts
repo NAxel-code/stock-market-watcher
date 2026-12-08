@@ -411,7 +411,8 @@ export interface CentralBankRow {
   value_pct: number | null
   as_of: string | null
   source: string | null
-  status: 'connected' | 'not_connected'
+  status: 'connected' | 'manual' | 'not_connected'
+  reason?: string | null
 }
 
 export interface MacroIntelligenceResponse {
@@ -478,16 +479,20 @@ export interface CalendarEventsResponse {
     days_away: number
     market: 'US' | 'SGX' | 'IDX' | string
     type: string
-    ticker: string
+    ticker: string | null
     event: string
     status: string
+    datetime_iso?: string | null
+    source?: string
+    source_url?: string
   }>
 }
 
 export interface ModelsOverviewResponse {
   as_of: string
   base_currency: string
-  total_value_base: number
+  total_value_base: number | null
+  portfolio_status?: { status: 'ok' | 'not_connected'; reason: string | null }
   trend_signals: Array<{
     ticker: string
     asset: string
@@ -502,7 +507,7 @@ export interface ModelsOverviewResponse {
     largest_ticker: string | null
     largest_pct: number
     by_currency: Record<string, number>
-  }
+  } | null
   stress_tests: Array<{
     scenario: string
     market?: 'US' | 'SGX' | 'IDX'

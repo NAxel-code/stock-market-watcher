@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
+import pandas as pd
 import yfinance as yf
 from cachetools import TTLCache
 
@@ -39,7 +40,6 @@ _history_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=300, ttl=3600)
 _search_cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(maxsize=200, ttl=600)
 _market_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=50, ttl=120)
 _sparkline_cache: TTLCache[str, list[float]] = TTLCache(maxsize=1000, ttl=3600)
-_fx_cache: TTLCache[str, list[dict[str, Any]]] = TTLCache(maxsize=20, ttl=120)
 
 # Stale cache fallback
 _stale_quote_cache: dict[str, dict[str, Any]] = {}
@@ -270,6 +270,51 @@ def _enrich_quote_metadata(data: dict[str, Any], ticker: str) -> None:
         data["sparkline_7d"] = [prev_close, current_price] if prev_close else [current_price]
 
 
+def _listing_market(ticker: str) -> str:
+    from app.services import registry
+
+    inst = registry.get(ticker)
+    if inst is not None:
+        return inst.market
+    t = ticker.upper()
+    return "IDX" if t.endswith(".JK") else "SGX" if t.endswith(".SI") else "LSE" if t.endswith(".L") else "US"
+
+
+def feed_type(ticker: str, now: datetime | None = None) -> tuple[str, int]:
+    """('live' | 'delayed' | 'close', Yahoo delay in minutes) for the ticker's market at `now`."""
+    from app.services import market_profiles
+
+    market = _listing_market(ticker)
+    delay = market_profiles.yahoo_delay_minutes(market)
+    if not market_profiles.in_session(market, now):
+        return "close", delay
+    return ("delayed" if delay else "live"), delay
+
+
+def _last_bar_time(t: Any) -> str | None:
+    """Time of the latest 1-minute bar: when the price was actually set (fast_info carries no time)."""
+    try:
+        bars = t.history(period="1d", interval="1m")
+        if isinstance(bars, pd.DataFrame) and not bars.empty:
+            return pd.Timestamp(bars.index[-1]).tz_convert("UTC").isoformat()
+    except Exception as exc:
+        logger.debug("1m bar lookup failed: %s", exc)
+    return None
+
+
+def _epoch_iso(value: Any) -> str | None:
+    try:
+        return datetime.fromtimestamp(int(value), UTC).isoformat() if value else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _stamp_provenance(data: dict[str, Any], ticker: str) -> None:
+    data.setdefault("source", "Yahoo Finance")
+    feed, delay = feed_type(ticker)
+    data["feed_type"], data["delay_minutes"] = feed, delay
+
+
 def get_quote(ticker: str) -> StockQuoteResponse:
     """Get real-time stock quote with fast_info primary engine, multi-level fallback, and caching."""
     cache_key = ticker.upper()
@@ -329,6 +374,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                 "currency": resolved_curr,
                 "sector": sector,
                 "industry": industry,
+                "as_of": _last_bar_time(t),
             }
         else:
             # 2. Secondary path: t.info fallback (slower ~1.5-2.5s)
@@ -370,6 +416,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                     "currency": fallback_curr,
                     "sector": sector_info[0] if sector_info else None,
                     "industry": sector_info[1] if sector_info else None,
+                    "as_of": _last_bar_time(t),
                 }
             else:
                 current_price = _safe_float(info.get("regularMarketPrice") or info.get("currentPrice"))
@@ -402,6 +449,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                     "currency": resolved_curr,
                     "sector": info.get("sector"),
                     "industry": info.get("industry"),
+                    "as_of": _epoch_iso(info.get("regularMarketTime")),
                 }
 
         if data["current_price"] == 0.0:
@@ -413,6 +461,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
                 raise StockNotFoundError(ticker)
 
         _enrich_quote_metadata(data, ticker)
+        _stamp_provenance(data, ticker)
         _quote_cache[cache_key] = data
         _stale_quote_cache[cache_key] = data
         return StockQuoteResponse(**data, is_stale=False)
@@ -425,6 +474,7 @@ def get_quote(ticker: str) -> StockQuoteResponse:
         finnhub_fallback = _finnhub_provider.get_quote(ticker)
         if finnhub_fallback and finnhub_fallback.get("current_price", 0.0) > 0.0:
             _enrich_quote_metadata(finnhub_fallback, ticker)
+            _stamp_provenance(finnhub_fallback, ticker)
             _quote_cache[cache_key] = finnhub_fallback
             _stale_quote_cache[cache_key] = finnhub_fallback
             return StockQuoteResponse(**finnhub_fallback, is_stale=False)
@@ -664,16 +714,18 @@ def get_market_summary() -> MarketSummaryResponse:
     return MarketSummaryResponse(**result)
 
 
-def get_all_market_statuses() -> MarketStatusResponse:
-    """Get detailed market session status for IDX, US, and SGX markets."""
-    idx_status = get_market_session_status("IDX")
-    us_status = get_market_session_status("US")
-    sgx_status = get_market_session_status("SGX")
-    return MarketStatusResponse(
-        idx=MarketSessionInfo(**idx_status),
-        us=MarketSessionInfo(**us_status),
-        sgx=MarketSessionInfo(**sgx_status),
-    )
+def get_all_market_statuses(now: datetime | None = None) -> MarketStatusResponse:
+    """Get detailed market session status for IDX, US, and SGX markets; exchange holidays count as closed."""
+    from app.services import market_profiles
+
+    def _status(market: str) -> MarketSessionInfo:
+        info = dict(get_market_session_status(market))
+        holiday = market_profiles.holiday_now(market, now)
+        if holiday:
+            info.update(is_open=False, session_name=f"Holiday: {holiday}")
+        return MarketSessionInfo(**info)
+
+    return MarketStatusResponse(idx=_status("IDX"), us=_status("US"), sgx=_status("SGX"))
 
 
 def _fetch_local_benchmark_history(ticker: str, period: str = "1y") -> tuple[str, str, Any]:
@@ -754,68 +806,22 @@ def get_technical_desk_backtest(
         raise ExternalAPIError(f"Failed to run backtest for {ticker}") from exc
 
 
-FX_PAIRS = [
-    ("USD/SGD", "USD", "SGD", "USDSGD=X"),
-    ("USD/IDR", "USD", "IDR", "USDIDR=X"),
-    ("USD/JPY", "USD", "JPY", "USDJPY=X"),
-    ("SGD/IDR", "SGD", "IDR", "SGDIDR=X"),
-    ("SGD/JPY", "SGD", "JPY", "SGDJPY=X"),
-    ("EUR/USD", "EUR", "USD", "EURUSD=X"),
-]
-
-
 def get_live_fx_rates() -> FXRatesResponse:
-    """Fetch real-time foreign exchange cross rates concurrently."""
-    cache_key = "live_fx"
-    if cache_key in _fx_cache:
-        rates = [FXRateItem(**r) for r in _fx_cache[cache_key]]
-        return FXRatesResponse(rates=rates, as_of=datetime.now(UTC).isoformat())
+    """Connected pairs from the FX service (D4); a pair that is not connected is left out, never faked."""
+    from app.services import fx
 
-    def _fetch_pair(pair_info: tuple[str, str, str, str]) -> FXRateItem | None:
-        pair_name, from_curr, to_curr, symbol = pair_info
-        try:
-            t = yf.Ticker(symbol)
-            fast = getattr(t, "fast_info", None)
-            rate = 0.0
-            prev_close = 0.0
-            if fast:
-                rate = _safe_float(getattr(fast, "last_price", None))
-                prev_close = _safe_float(getattr(fast, "previous_close", None))
-            if rate == 0.0:
-                h = t.history(period="5d", interval="1d")
-                if not h.empty and len(h) >= 1:
-                    rate = round(_safe_float(h["Close"].iloc[-1]), 4)
-                    prev_close = round(_safe_float(h["Close"].iloc[-2]) if len(h) >= 2 else rate, 4)
-
-            change = round(rate - prev_close, 4) if prev_close > 0 else 0.0
-            change_pct = round((change / prev_close) * 100, 2) if prev_close > 0 else 0.0
-            return FXRateItem(
-                pair=pair_name,
-                from_currency=from_curr,
-                to_currency=to_curr,
-                rate=round(rate, 4) if "IDR" not in to_curr else round(rate, 2),
-                change=change,
-                change_percent=change_pct,
-            )
-        except Exception as exc:
-            logger.debug("Failed to fetch FX pair %s: %s", symbol, exc)
-            return None
-
-    with ThreadPoolExecutor(max_workers=len(FX_PAIRS)) as ex:
-        items = [i for i in ex.map(_fetch_pair, FX_PAIRS) if i is not None]
-
-    if not items:
-        # Fallback rates in case network is down
-        fallback = [
-            FXRateItem(pair="USD/SGD", from_currency="USD", to_currency="SGD", rate=1.3450, change=0.001, change_percent=0.07),
-            FXRateItem(pair="USD/IDR", from_currency="USD", to_currency="IDR", rate=15850.0, change=-25.0, change_percent=-0.16),
-            FXRateItem(pair="USD/JPY", from_currency="USD", to_currency="JPY", rate=154.20, change=0.35, change_percent=0.23),
-            FXRateItem(pair="SGD/IDR", from_currency="SGD", to_currency="IDR", rate=11785.0, change=-10.0, change_percent=-0.08),
-            FXRateItem(pair="SGD/JPY", from_currency="SGD", to_currency="JPY", rate=114.65, change=0.15, change_percent=0.13),
-            FXRateItem(pair="EUR/USD", from_currency="EUR", to_currency="USD", rate=1.0520, change=0.0005, change_percent=0.05),
-        ]
-        items = fallback
-
-    _fx_cache[cache_key] = [i.model_dump() for i in items]
-    return FXRatesResponse(rates=items, as_of=datetime.now(UTC).isoformat())
+    snap = fx.snapshot()
+    items = [
+        FXRateItem(
+            pair=p["pair"],
+            from_currency=p["from_currency"],
+            to_currency=p["to_currency"],
+            rate=round(p["rate"], 2 if p["to_currency"] == "IDR" else 4),
+            change=round(p["change"] or 0.0, 4),
+            change_percent=round(p["change_percent"] or 0.0, 2),
+        )
+        for p in snap["pairs"]
+        if p["status"] == "ok"
+    ]
+    return FXRatesResponse(rates=items, as_of=snap["as_of"] or datetime.now(UTC).isoformat())
 

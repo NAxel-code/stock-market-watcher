@@ -1,6 +1,7 @@
 """Finnhub market data provider fallback (free tier support)."""
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -27,9 +28,10 @@ class FinnhubProvider(BaseMarketDataProvider):
         if not self.api_key:
             return None
 
-        # Finnhub free tier primarily supports US symbols (e.g. AAPL, not BBCA.JK)
+        # Finnhub's free tier covers US listings only, and this mapping assumes USD:
+        # any suffixed ticker (.SI, .JK, .L, ...) is left to Yahoo rather than priced in the wrong currency.
         clean_ticker = ticker.upper()
-        if clean_ticker.endswith(".JK"):
+        if "." in clean_ticker or "=" in clean_ticker or clean_ticker.startswith("^"):
             return None
 
         try:
@@ -61,6 +63,8 @@ class FinnhubProvider(BaseMarketDataProvider):
                     "day_high": float(data.get("h", 0.0)) or None,
                     "day_low": float(data.get("l", 0.0)) or None,
                     "currency": "USD",
+                    "source": "Finnhub",
+                    "as_of": datetime.fromtimestamp(int(data["t"]), UTC).isoformat() if data.get("t") else None,
                 }
         except Exception as exc:
             logger.debug("Finnhub quote fetch failed for %s: %s", ticker, exc)
