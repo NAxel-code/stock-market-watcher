@@ -17,12 +17,13 @@ import pandas as pd
 
 from app.models.schemas import (
     HoldingPerformance,
+    PerformancePoint,
     PortfolioAllocationBreakdown,
     PortfolioAnalysisResponse,
     PortfolioHoldingItem,
     PortfolioRiskMetrics,
 )
-from app.services import data_collector, fx, registry
+from app.services import data_collector, fx, group_model, registry
 from app.services import yahoo_finance as yf_service
 
 logger = logging.getLogger(__name__)
@@ -153,11 +154,15 @@ def _round(x: float | None, nd: int = 2) -> float | None:
     return None if x is None or not math.isfinite(x) else round(x, nd)
 
 
-def _risk_and_benchmarks(weights: dict[str, float]) -> tuple[dict, dict]:
+PERFORMANCE_STEP = 5  # one point per trading week on the 1-year line
+
+
+def _risk_and_benchmarks(weights: dict[str, float]) -> tuple[dict, dict, list[PerformancePoint]]:
     """B4: beta, volatility, drawdown and Sharpe from a year of daily closes, weighted by today's weights.
 
     Returns are in each listing's own currency (FX moves are not in these figures). Any holding without history
-    leaves every risk figure empty rather than describing part of the portfolio.
+    leaves every risk figure empty rather than describing part of the portfolio. P4: the same returns give the
+    portfolio's 1-year return and its weekly line against VWRA, both indexed to 100.
     """
     tickers = list(weights) + [BETA_BENCHMARK, *BENCHMARKS.values(), RISK_FREE]
     with ThreadPoolExecutor(max_workers=min(10, len(tickers))) as pool:
@@ -165,15 +170,16 @@ def _risk_and_benchmarks(weights: dict[str, float]) -> tuple[dict, dict]:
 
     bench = {key: (_round((c.iloc[-1] / c.iloc[0] - 1) * 100) if c is not None and len(c) > 1 else None)
              for key, c in ((k, closes[t]) for k, t in BENCHMARKS.items())}
+    bench["portfolio_1y_return_pct"] = None
     empty = {"portfolio_beta": None, "annualized_volatility": None, "max_drawdown": None, "sharpe_ratio": None}
     total = sum(weights.values())
     if total <= 0 or any(closes[t] is None or len(closes[t]) < 20 for t in weights):
-        return empty, bench
+        return empty, bench, []
 
     prices = pd.DataFrame({t: closes[t] for t in weights}).sort_index().ffill().dropna()
     rets = prices.pct_change().dropna()
     if len(rets) < 20:
-        return empty, bench
+        return empty, bench, []
     port = sum(rets[t] * (w / total) for t, w in weights.items())
 
     vol = float(port.std() * math.sqrt(252))
@@ -192,13 +198,34 @@ def _risk_and_benchmarks(weights: dict[str, float]) -> tuple[dict, dict]:
     if rf is not None and vol > 0:
         sharpe = (float(port.mean() * 252) - float(rf.iloc[-1]) / 100) / vol
 
+    bench["portfolio_1y_return_pct"] = _round((float(wealth.iloc[-1]) - 1) * 100)
+    line = pd.concat([pd.Series(1.0, index=[prices.index[0]]), wealth])
+    bline = b.reindex(line.index).ffill() if b is not None else None
+    base_b = float(bline.iloc[0]) if bline is not None and pd.notna(bline.iloc[0]) else None
+    picks = list(range(0, len(line), PERFORMANCE_STEP))
+    if picks[-1] != len(line) - 1:
+        picks.append(len(line) - 1)
+    performance = [
+        PerformancePoint(
+            date=line.index[i].isoformat(),
+            portfolio=round(float(line.iloc[i]) * 100, 2),
+            benchmark=(round(float(bline.iloc[i]) / base_b * 100, 2)
+                       if base_b and pd.notna(bline.iloc[i]) else None),
+        )
+        for i in picks
+    ]
+
     risk = {
         "portfolio_beta": _round(beta),
         "annualized_volatility": _round(vol * 100, 1),
         "max_drawdown": _round(drawdown * 100, 1),
         "sharpe_ratio": _round(sharpe),
     }
-    return risk, bench
+    return risk, bench, performance
+
+
+def _pct(part: float, whole: float) -> float:
+    return round(part / whole * 100.0, 2) if whole > 0 else 0.0
 
 
 def _is_single_stock(h: PortfolioHoldingItem) -> bool:
@@ -336,7 +363,7 @@ def analyze_portfolio(
     weights: dict[str, float] = {}
     for p in holding_performances:
         weights[p.holding.ticker] = weights.get(p.holding.ticker, 0.0) + p.current_value_base
-    risk_figures, bench_returns = _risk_and_benchmarks(weights)
+    risk_figures, bench_returns, performance = _risk_and_benchmarks(weights)
     risk = PortfolioRiskMetrics(**risk_figures, position_cap_warnings=position_warnings)
     benchmarks = {"portfolio_total_return_pct": round(total_pnl_pct, 2), **bench_returns}
 
@@ -364,6 +391,8 @@ def analyze_portfolio(
         unrealized_pnl_percent=round(total_pnl_pct, 2),
         total_stock_move_pnl_base=round(total_stock_alpha_base, 2),
         total_fx_move_pnl_base=round(total_fx_move_base, 2),
+        total_stock_move_pnl_percent=_pct(total_stock_alpha_base, total_cost_base),
+        total_fx_move_pnl_percent=_pct(total_fx_move_base, total_cost_base),
         holdings=shown,
         allocation=PortfolioAllocationBreakdown(
             by_sector=by_sector,
@@ -372,4 +401,7 @@ def analyze_portfolio(
         ),
         risk=risk,
         benchmark_comparison=benchmarks,
+        sleeves=group_model.sleeves(holding_performances),
+        performance=performance,
+        performance_benchmark=BETA_BENCHMARK if performance else None,
     )

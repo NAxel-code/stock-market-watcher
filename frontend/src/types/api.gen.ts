@@ -247,6 +247,12 @@ export interface MoversResponse {
   most_active: LayerStockRow[]
 }
 
+export interface PerformancePoint {
+  date: string
+  portfolio: number
+  benchmark?: number | null
+}
+
 export interface PortfolioAllocationBreakdown {
   by_sector: Record<string, number>
   by_country: Record<string, number>
@@ -263,6 +269,8 @@ export interface PortfolioAnalysisResponse {
   unrealized_pnl_percent: number
   total_stock_move_pnl_base: number
   total_fx_move_pnl_base: number
+  total_stock_move_pnl_percent?: number
+  total_fx_move_pnl_percent?: number
   holdings: HoldingPerformance[]
   allocation: PortfolioAllocationBreakdown
   risk: PortfolioRiskMetrics
@@ -271,6 +279,9 @@ export interface PortfolioAnalysisResponse {
   market_value_base?: number | null
   market_weight_percent?: number | null
   cost_fx_note?: string | null
+  sleeves?: PortfolioSleeve[]
+  performance?: PerformancePoint[]
+  performance_benchmark?: string | null
 }
 
 export interface PortfolioAnalyzeRequest {
@@ -294,6 +305,7 @@ export interface PortfolioHoldingItem {
   country?: string | null
   fees?: number
   notes?: string | null
+  sleeve?: "core" | "conviction" | "trend" | "trading_lab" | "dry_powder" | null
 }
 
 export interface PortfolioHoldingsReplaceRequest {
@@ -306,6 +318,16 @@ export interface PortfolioRiskMetrics {
   max_drawdown?: number | null
   sharpe_ratio?: number | null
   position_cap_warnings: string[]
+}
+
+export interface PortfolioSleeve {
+  key: "core" | "conviction" | "trend" | "trading_lab" | "dry_powder"
+  name: string
+  target_percent: number
+  weight_percent: number
+  gap_points: number
+  rebalance: boolean
+  tickers: string[]
 }
 
 export interface PriceAlertCreate {

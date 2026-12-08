@@ -346,6 +346,9 @@ class MarketsOverviewResponse(BaseModel):
 # ==========================================
 # Portfolio Tracker Models
 # ==========================================
+SleeveKey = Literal["core", "conviction", "trend", "trading_lab", "dry_powder"]
+
+
 class PortfolioHoldingItem(BaseModel):
     id: str
     ticker: str
@@ -361,6 +364,8 @@ class PortfolioHoldingItem(BaseModel):
     country: str | None = None  # 'US', 'SG', 'ID', 'IE' (Ireland UCITS)
     fees: float = 0.0
     notes: str | None = None
+    # P4: the Group-model sleeve this holding is placed in; None means by instrument type (stock -> conviction)
+    sleeve: SleeveKey | None = None
 
 
 class HoldingPerformance(BaseModel):
@@ -396,6 +401,26 @@ class PortfolioRiskMetrics(BaseModel):
     position_cap_warnings: list[str]
 
 
+class PortfolioSleeve(BaseModel):
+    """P4: one Group-model sleeve: its weight in the whole portfolio against its target."""
+
+    key: SleeveKey
+    name: str
+    target_percent: float
+    weight_percent: float
+    gap_points: float
+    rebalance: bool
+    tickers: list[str]
+
+
+class PerformancePoint(BaseModel):
+    """P4: today's holdings and the benchmark over the last year, both indexed to 100 at the first date."""
+
+    date: str
+    portfolio: float
+    benchmark: float | None = None
+
+
 class PortfolioAnalysisResponse(BaseModel):
     base_currency: str = "USD"
     as_of: str
@@ -406,6 +431,9 @@ class PortfolioAnalysisResponse(BaseModel):
     unrealized_pnl_percent: float
     total_stock_move_pnl_base: float
     total_fx_move_pnl_base: float
+    # P4: the stock and FX moves as a percent of cost, worked out here rather than in the browser
+    total_stock_move_pnl_percent: float = 0.0
+    total_fx_move_pnl_percent: float = 0.0
     holdings: list[HoldingPerformance]
     allocation: PortfolioAllocationBreakdown
     risk: PortfolioRiskMetrics
@@ -416,6 +444,10 @@ class PortfolioAnalysisResponse(BaseModel):
     market_weight_percent: float | None = None
     # Holdings whose cost had no FX close for the purchase date (converted at today's rate instead)
     cost_fx_note: str | None = None
+    # P4: Group-model sleeves (whole portfolio) and the 1-year line of today's holdings against VWRA
+    sleeves: list[PortfolioSleeve] = []
+    performance: list[PerformancePoint] = []
+    performance_benchmark: str | None = None
 
 
 class PortfolioAnalyzeRequest(BaseModel):

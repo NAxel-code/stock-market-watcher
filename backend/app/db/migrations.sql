@@ -123,6 +123,7 @@ CREATE TABLE IF NOT EXISTS public.portfolio_holdings (
     country VARCHAR(10),
     fees DECIMAL(12, 2) DEFAULT 0.0,
     notes TEXT,
+    sleeve VARCHAR(20),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );

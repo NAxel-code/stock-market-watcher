@@ -87,6 +87,7 @@ class PersistenceStore:
                     country TEXT,
                     fees REAL NOT NULL DEFAULT 0.0,
                     notes TEXT,
+                    sleeve TEXT,
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (owner_id, id)
                 );
@@ -111,6 +112,9 @@ class PersistenceStore:
             user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
             if "role" not in user_columns:
                 conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+            holding_columns = {row["name"] for row in conn.execute("PRAGMA table_info(portfolio_holdings)").fetchall()}
+            if "sleeve" not in holding_columns:
+                conn.execute("ALTER TABLE portfolio_holdings ADD COLUMN sleeve TEXT")
             conn.commit()
 
     # ==========================================================
@@ -204,8 +208,8 @@ class PersistenceStore:
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO portfolio_holdings
-                    (id, owner_id, ticker, company_name, exchange, asset_type, shares, lot_size, cost_basis, currency, purchase_date, sector, country, fees, notes, updated_at)
-                    SELECT id, ?, ticker, company_name, exchange, asset_type, shares, lot_size, cost_basis, currency, purchase_date, sector, country, fees, notes, updated_at
+                    (id, owner_id, ticker, company_name, exchange, asset_type, shares, lot_size, cost_basis, currency, purchase_date, sector, country, fees, notes, sleeve, updated_at)
+                    SELECT id, ?, ticker, company_name, exchange, asset_type, shares, lot_size, cost_basis, currency, purchase_date, sector, country, fees, notes, sleeve, updated_at
                     FROM portfolio_holdings WHERE owner_id = ?
                     """,
                     (dst_owner, src_owner),
@@ -276,7 +280,7 @@ class PersistenceStore:
             rows = conn.execute(
                 """
                 SELECT id, ticker, company_name, exchange, asset_type, shares, lot_size,
-                       cost_basis, currency, purchase_date, sector, country, fees, notes
+                       cost_basis, currency, purchase_date, sector, country, fees, notes, sleeve
                 FROM portfolio_holdings WHERE owner_id = ? ORDER BY updated_at ASC
                 """,
                 (owner_id,),
@@ -292,8 +296,8 @@ class PersistenceStore:
                     """
                     INSERT INTO portfolio_holdings
                     (id, owner_id, ticker, company_name, exchange, asset_type, shares, lot_size,
-                     cost_basis, currency, purchase_date, sector, country, fees, notes, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     cost_basis, currency, purchase_date, sector, country, fees, notes, sleeve, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         h["id"],
@@ -311,6 +315,7 @@ class PersistenceStore:
                         h.get("country"),
                         float(h.get("fees", 0.0)),
                         h.get("notes"),
+                        h.get("sleeve"),
                         now,
                     ),
                 )
@@ -325,8 +330,8 @@ class PersistenceStore:
                 """
                 INSERT OR REPLACE INTO portfolio_holdings
                 (id, owner_id, ticker, company_name, exchange, asset_type, shares, lot_size,
-                 cost_basis, currency, purchase_date, sector, country, fees, notes, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 cost_basis, currency, purchase_date, sector, country, fees, notes, sleeve, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     hid,
@@ -344,6 +349,7 @@ class PersistenceStore:
                     holding.get("country"),
                     float(holding.get("fees", 0.0)),
                     holding.get("notes"),
+                    holding.get("sleeve"),
                     now,
                 ),
             )
