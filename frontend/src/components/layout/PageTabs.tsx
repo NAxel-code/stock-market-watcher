@@ -25,8 +25,8 @@ export function PageTabs() {
   const { page, navLayer } = useActiveLayer()
   const language = useUIStore((s) => s.language)
   const isAdmin = useUIStore(selectIsAdmin)
-  // A1: Models is Group-only, so it is not offered to anyone else.
-  const pages = LAYER_PAGES.filter((p) => p !== 'models' || isAdmin)
+  // A1 / P9: Models is Group-only (Global tab, admins), so it is not offered to anyone else or on a market tab.
+  const pages = LAYER_PAGES.filter((p) => p !== 'models' || (isAdmin && navLayer === 'global'))
 
   return (
     <nav id="tour-page-tabs" aria-label="Pages" className="-mb-px flex min-w-0 items-center overflow-x-auto scrollbar-none">

@@ -106,6 +106,20 @@ vi.mock('@/lib/api', () => ({
 describe('PortfolioPage', () => {
   beforeEach(() => {
     localStorage.clear()
+    vi.mocked(analyzeCustomPortfolio).mockResolvedValue(mockAnalysis as never)
+  })
+
+  it('P9: a market tab is a filtered view: its holdings and its share, with whole-portfolio panels left to Global', async () => {
+    vi.mocked(analyzeCustomPortfolio).mockResolvedValue(
+      { ...mockAnalysis, market: 'US', market_value_base: 19517, market_weight_percent: 18.68 } as never
+    )
+    render(<PortfolioPage layer="us" />)
+    await waitFor(() => expect(screen.getByText('18.7%', { selector: '[data-testid="market-share"]' })).toBeInTheDocument())
+    expect(screen.getAllByText('NVDA').length).toBeGreaterThanOrEqual(1)
+    for (const groupLevel of [/Position Caps & Risk Metrics/i, /Sleeves vs target/i, /TOTAL RETURN/, /Stock vs\. FX Contribution/i]) {
+      expect(screen.queryByText(groupLevel)).toBeNull()
+    }
+    expect(screen.getByRole('link', { name: /whole portfolio on Global/i })).toHaveAttribute('href', '/global/portfolio')
   })
 
   it('renders institutional portfolio metrics and attribution', async () => {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import Link from 'next/link'
 import {
   Briefcase,
   AlertTriangle,
@@ -31,7 +32,7 @@ import type {
   PortfolioAnalysisResponse,
   SleeveKey,
 } from '@/types/stock'
-import { MARKET_META, layerToMarket, tickerInLayer, type Layer } from '@/lib/markets'
+import { MARKET_META, layerHref, layerToMarket, tickerInLayer, type Layer } from '@/lib/markets'
 import { layerEyebrow, NotConnected } from '@/components/layers/shared'
 import { isSampleHoldings } from '@/lib/portfolio-sample'
 import { PerformancePanel, SleevesPanel } from '@/components/layers/PortfolioModel'
@@ -305,8 +306,57 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
           </div>
         )}
 
+        {analysis && !isLoading && market && (
+          /* P9: a market tab is a filtered view of the one portfolio: this market's holdings, their weights in the
+             whole portfolio, and the market's share. Return, Stock vs FX, the line, sleeves, risk and allocation are
+             whole-portfolio facts, so they are shown once, on Global. */
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono">
+            <div className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226]">
+              <div className="text-[10px] uppercase tracking-wider text-[#71717a]">
+                {language === 'id' ? `NILAI DI ${market}` : `VALUE IN ${market}`}
+              </div>
+              <p className="text-2xl font-bold text-[#f4f4f5] mt-1">
+                {analysis.market_value_base != null ? formatCurrency(analysis.market_value_base, baseCurrency) : <NotConnected />}
+              </p>
+              <div className="text-[10px] text-[#71717a] mt-1.5 pt-1.5 border-t border-[#222226]">
+                {analysis.holdings.length} {language === 'id' ? 'kepemilikan' : 'holdings'}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226]">
+              <div className="text-[10px] uppercase tracking-wider text-[#71717a]">
+                {language === 'id' ? 'PORSI PORTOFOLIO' : 'SHARE OF PORTFOLIO'}
+              </div>
+              <p className="text-2xl font-bold text-[#f4f4f5] mt-1">
+                {analysis.market_weight_percent != null ? (
+                  <span data-testid="market-share">{analysis.market_weight_percent.toFixed(1)}%</span>
+                ) : (
+                  <NotConnected />
+                )}
+              </p>
+              <div className="text-[10px] text-[#71717a] mt-1.5 pt-1.5 border-t border-[#222226]">
+                {language === 'id' ? 'Bobot di tabel: terhadap seluruh portofolio' : 'Weights below: of the whole portfolio'}
+              </div>
+            </div>
+            <Link
+              href={layerHref('global', 'portfolio')}
+              className="p-3.5 rounded-md bg-[#0f0f12] border border-[#222226] hover:border-[#3f3f46] text-xs text-[#a1a1aa] hover:text-[#f4f4f5] flex flex-col justify-center"
+            >
+              <span className="font-bold text-[#f4f4f5]">
+                {language === 'id' ? 'Seluruh portofolio di Global →' : 'Whole portfolio on Global →'}
+              </span>
+              <span className="mt-1 text-[10px]">
+                {language === 'id'
+                  ? 'Imbal hasil, saham vs valas, kinerja, sleeve, risiko dan alokasi'
+                  : 'Return, stock vs FX, performance, sleeves, risk and allocation'}
+              </span>
+            </Link>
+          </section>
+        )}
+
         {analysis && !isLoading && (
           <>
+            {!market && (
+            <>
             {/* 1. TOP SUMMARY CARDS (PERFORMANCE ATTRIBUTION & DIVIDENDS) */}
             <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Total Value */}
@@ -556,6 +606,9 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
                 ))}
               </div>
             </section>
+
+            </>
+            )}
 
             {/* 4. HOLDINGS DESK (RESPONSIVE TABLE FOR DESKTOP / CARDS FOR MOBILE) */}
             <section className="space-y-3">
