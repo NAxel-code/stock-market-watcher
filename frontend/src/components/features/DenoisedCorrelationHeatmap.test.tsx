@@ -125,4 +125,19 @@ describe('DenoisedCorrelationHeatmap component', () => {
     fireEvent.click(expandBtn)
     expect(screen.getByRole('button', { name: /Raw Empirical/i })).toBeInTheDocument()
   })
+
+  it("P9: on a market tab offers only that market's universes", () => {
+    vi.mocked(useWatchlistCorrelation).mockReturnValue({
+      data: mockCorrelationData, isLoading: false, isError: false, refetch: vi.fn(), isFetching: false,
+    } as unknown as ReturnType<typeof useWatchlistCorrelation>)
+
+    const { unmount } = render(<DenoisedCorrelationHeatmap market="IDX" />)
+    expect(screen.getByRole('button', { name: 'IDX Banks' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'US Tech' })).toBeNull()
+    unmount()
+
+    render(<DenoisedCorrelationHeatmap market="SGX" />)
+    expect(screen.getByRole('button', { name: 'Active Watchlist' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /US Tech|IDX Banks/ })).toBeNull()
+  })
 })

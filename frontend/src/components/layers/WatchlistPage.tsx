@@ -8,7 +8,7 @@ import { DenoisedCorrelationHeatmap } from '@/components/features/DenoisedCorrel
 import { Change, ErrorState, LayerHeader, LoadingRows, Panel, RangeBar } from '@/components/layers/shared'
 import { deleteAlert, fetchBatchQuotes } from '@/lib/api'
 import { formatCurrency, getStockCurrency } from '@/lib/formatters'
-import { MARKETS, MARKET_META, getTickerMarket, tickerInLayer, type Layer, type Market } from '@/lib/markets'
+import { MARKETS, MARKET_META, getTickerMarket, layerToMarket, tickerInLayer, type Layer, type Market } from '@/lib/markets'
 import type { StockQuote } from '@/types/stock'
 import { useUIStore } from '@/stores/useUIStore'
 
@@ -174,7 +174,7 @@ export function WatchlistPage({ layer }: { layer: Layer }) {
       </div>
 
       {/* The heatmap is its own card and shows the frequency and view the API used. */}
-      {tickers.length >= 2 && <DenoisedCorrelationHeatmap initialTickers={tickers.slice(0, 8)} />}
+      {tickers.length >= 2 && <DenoisedCorrelationHeatmap initialTickers={tickers.slice(0, 8)} market={layerToMarket(layer)} />}
     </div>
   )
 }

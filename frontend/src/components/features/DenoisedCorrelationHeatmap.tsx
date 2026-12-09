@@ -9,6 +9,8 @@ import { registryStocks, useInstrumentStore, type ListingMarket } from '@/lib/in
 
 interface DenoisedCorrelationHeatmapProps {
   initialTickers?: string[]
+  /** P9: on a market tab, only that market's universes are offered. */
+  market?: ListingMarket | null
 }
 
 // S4: preset universes are read from the instrument registry by market and sector, not typed in
@@ -31,7 +33,10 @@ function getCellColor(val: number, isDiagonal: boolean): string {
   return 'bg-red-500/50 text-white font-bold'
 }
 
-export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelationHeatmapProps) {
+export function DenoisedCorrelationHeatmap({ initialTickers, market }: DenoisedCorrelationHeatmapProps) {
+  const presetKeys = (Object.keys(PRESET_POOLS) as PresetKey[]).filter(
+    (key) => !market || !PRESET_POOLS[key].market || PRESET_POOLS[key].market === market
+  )
   const { watchlist } = useUIStore()
   const registry = useInstrumentStore((s) => s.byTicker)
   const [preset, setPreset] = useState<PresetKey>('WATCHLIST')
@@ -113,7 +118,7 @@ export function DenoisedCorrelationHeatmap({ initialTickers }: DenoisedCorrelati
             {/* Presets */}
             <div className="flex items-center gap-1.5 bg-[#09090b] p-1 rounded border border-[#222226] text-xs">
               <span className="text-[10px] font-mono text-[#71717a] px-2 font-medium">UNIVERSE:</span>
-              {(Object.keys(PRESET_POOLS) as PresetKey[]).map((key) => (
+              {presetKeys.map((key) => (
                 <button
                   key={key}
                   onClick={() => setPreset(key)}
