@@ -1,9 +1,10 @@
 import React from 'react'
 import '@testing-library/jest-dom/vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { PortfolioPage } from './PortfolioPage'
 import { analyzeCustomPortfolio } from '@/lib/api'
+import { useUIStore } from '@/stores/useUIStore'
 
 const { mockAnalysis } = vi.hoisted(() => ({
   mockAnalysis: {
@@ -120,6 +121,30 @@ describe('PortfolioPage', () => {
       expect(screen.queryByText(groupLevel)).toBeNull()
     }
     expect(screen.getByRole('link', { name: /whole portfolio on Global/i })).toHaveAttribute('href', '/global/portfolio')
+  })
+
+  it('asks for the analysis once per change: once on load, once more when the base currency changes', async () => {
+    useUIStore.setState({ displayCurrency: 'USD' })
+    vi.mocked(analyzeCustomPortfolio).mockClear()
+    render(<PortfolioPage layer="global" />)
+    await waitFor(() => expect(screen.getByText(/Position Caps & Risk Metrics/i)).toBeInTheDocument())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(vi.mocked(analyzeCustomPortfolio)).toHaveBeenCalledTimes(1)
+
+    act(() => useUIStore.setState({ displayCurrency: 'SGD' }))
+    await waitFor(() => expect(vi.mocked(analyzeCustomPortfolio)).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(analyzeCustomPortfolio).mock.calls[1][1]).toBe('SGD')
+  })
+
+  it('analyses in the currency chosen while the holdings were still loading', async () => {
+    useUIStore.setState({ displayCurrency: 'USD' })
+    vi.mocked(analyzeCustomPortfolio).mockClear()
+    render(<PortfolioPage layer="global" />)
+    act(() => useUIStore.setState({ displayCurrency: 'SGD' }))
+    await waitFor(() => expect(screen.getByText(/Position Caps & Risk Metrics/i)).toBeInTheDocument())
+    await new Promise((r) => setTimeout(r, 50))
+    const currencies = vi.mocked(analyzeCustomPortfolio).mock.calls.map((c) => c[1])
+    expect(currencies).toEqual(['SGD'])
   })
 
   it('renders institutional portfolio metrics and attribution', async () => {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import Link from 'next/link'
 import {
   Briefcase,
@@ -102,6 +102,12 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   }, [])
   const isSample = sampleHoldings !== null && isSampleHoldings(holdings, sampleHoldings)
 
+  // The load below runs once per user; it reads the currency at the time its answer arrives, not at mount.
+  const baseCurrencyRef = useRef(baseCurrency)
+  useEffect(() => {
+    baseCurrencyRef.current = baseCurrency
+  }, [baseCurrency])
+
   // 1. Initial Load & Cloud Sync
   useEffect(() => {
     let active = true
@@ -126,7 +132,7 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
         }
         if (!active) return
         setHoldings(initialHoldings)
-        await runAnalysis(initialHoldings, baseCurrency)
+        await runAnalysis(initialHoldings, baseCurrencyRef.current)
       } catch (err) {
         console.error('Failed to load portfolio:', err)
       } finally {
@@ -139,7 +145,9 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
     }
   }, [user?.id]) // Reload from cloud when user signs in/out
 
-  // 2. Re-analyze when Base Currency changes
+  // 2. Re-analyze when Base Currency changes. Holding edits (load, add, delete, reset) already call
+  // runAnalysis with the new list, so `holdings` is read here but is not a trigger: listing it sent
+  // every edit to the API twice, and whichever answer came back last won.
   useEffect(() => {
     if (!holdings.some((h) => tickerInLayer(h.ticker, layer))) return
     let active = true
@@ -153,7 +161,8 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
     return () => {
       active = false
     }
-  }, [baseCurrency, holdings, layer])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- holdings is read, not a trigger (see above)
+  }, [baseCurrency, layer])
 
   // 3. Actions: Add Position
   const handleAddPosition = async (e: React.FormEvent) => {
