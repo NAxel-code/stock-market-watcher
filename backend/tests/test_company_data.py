@@ -80,6 +80,26 @@ def test_news_falls_back_to_a_company_name_search() -> None:
     assert res["source"] == "Google News (company name search)"
 
 
+def test_news_a_feed_that_fails_falls_back_instead_of_a_500() -> None:
+    google = [{"title": "ES3 sees inflows as the STI rallies", "url": "https://x/2", "source": "Google News"}]
+    with patch("app.services.company_data._rss", side_effect=[RuntimeError("HTTP 429"), google]):
+        res = company_data.news("ES3.SI")
+    assert res["status"] == "ok" and res["items"] == google
+
+
+def test_news_says_which_feeds_failed_when_none_answer() -> None:
+    with patch("app.services.company_data._rss", side_effect=[RuntimeError("HTTP 429"), RuntimeError("HTTP 503")]):
+        res = company_data.news("ES3.SI")
+    assert res["status"] == "not_connected" and res["items"] == []
+    assert "Yahoo Finance: HTTP 429" in res["reason"] and "Google News: HTTP 503" in res["reason"]
+
+
+def test_news_endpoint_does_not_500_when_the_feeds_fail(client) -> None:
+    with patch("app.services.company_data._rss", side_effect=RuntimeError("HTTP 500")):
+        res = client.get("/api/v1/stocks/ES3.SI/news")
+    assert res.status_code == 200 and res.json()["status"] == "not_connected"
+
+
 def test_filings_need_the_sec_contact(monkeypatch) -> None:
     monkeypatch.setattr(settings, "sec_user_agent", "")
     res = company_data.filings("AAPL")

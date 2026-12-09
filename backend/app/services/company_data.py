@@ -121,7 +121,17 @@ def news(ticker: str) -> dict:
     t = ticker.strip().upper()
     if t in _news_cache:
         return _news_cache[t]
-    items = _rss(f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={quote_plus(t)}&region=US&lang=en-US", "Yahoo Finance")
+    # A feed that does not answer (it raises on a bad status) is named in the reason, never a 500.
+    failed: list[str] = []
+
+    def fetch(url: str, feed: str) -> list[dict]:
+        try:
+            return _rss(url, feed)
+        except Exception as exc:
+            failed.append(f"{feed}: {exc}")
+            return []
+
+    items = fetch(f"https://feeds.finance.yahoo.com/rss/2.0/headline?s={quote_plus(t)}&region=US&lang=en-US", "Yahoo Finance")
     source = "Yahoo Finance"
     if not items:
         inst = registry.get(t)
@@ -129,13 +139,14 @@ def news(ticker: str) -> dict:
             return _answer(t, "not_connected", source, [], f"No headlines for {t} and no registry name to search")
         name = inst.name.replace(" Tbk", "").replace("PT ", "")
         query = quote_plus(f'"{name}" when:30d')
-        found = _rss(f"https://news.google.com/rss/search?q={query}&hl=en&gl=US&ceid=US:en", "Google News")
+        found = fetch(f"https://news.google.com/rss/search?q={query}&hl=en&gl=US&ceid=US:en", "Google News")
         # Google loosens the phrase; keep only headlines that name this company or its ticker code.
         code = t.split(".")[0]
         items = [i for i in found if name.lower() in i["title"].lower() or code in i["title"].upper().split()]
         source = "Google News (company name search)"
     if not items:
-        return _answer(t, "not_connected", source, [], f"No recent headlines found for {t}")
+        reason = f"Feeds did not answer ({'; '.join(failed)})" if failed else f"No recent headlines found for {t}"
+        return _answer(t, "not_connected", source, [], reason)
     answer = _answer(t, "ok", source, items)
     _news_cache[t] = answer
     return answer
