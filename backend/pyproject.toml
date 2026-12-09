@@ -2,7 +2,7 @@
 name = "stockpulse-backend"
 version = "1.0.0"
 description = "StockPulse FastAPI Backend"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "fastapi==0.110.0",
     "uvicorn[standard]==0.29.0",
@@ -30,7 +30,7 @@ ignore = ["E501"]
 known-first-party = ["app"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 ignore_missing_imports = true
 
