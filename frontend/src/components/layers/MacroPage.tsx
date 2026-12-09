@@ -3,11 +3,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { Change, ErrorState, LayerHeader, LoadingRows, MarketBadge, NotConnected, Panel } from '@/components/layers/shared'
-import { fetchBatchQuotes, fetchMacroIntelligence } from '@/lib/api'
+import { fetchMacroIntelligence } from '@/lib/api'
 import { layerApiParam, type Layer, type Market } from '@/lib/markets'
 import { cn } from '@/lib/utils'
 import { useUIStore } from '@/stores/useUIStore'
 import { formatNumber } from '@/lib/formatters'
+import type { CommodityRow } from '@/types/stock'
 
 const WHY_IT_MATTERS: Record<Market, { en: string; id: string }> = {
   US: {
@@ -24,53 +25,37 @@ const WHY_IT_MATTERS: Record<Market, { en: string; id: string }> = {
   },
 }
 
-const COMMODITIES: { ticker: string; name: { en: string; id: string }; unit: string }[] = [
-  { ticker: 'BZ=F', name: { en: 'Brent crude', id: 'Minyak Brent' }, unit: '$/bbl' },
-  { ticker: 'CL=F', name: { en: 'WTI crude', id: 'Minyak WTI' }, unit: '$/bbl' },
-  { ticker: 'GC=F', name: { en: 'Gold', id: 'Emas' }, unit: '$/oz' },
-  { ticker: 'HG=F', name: { en: 'Copper', id: 'Tembaga' }, unit: '$/lb' },
-]
+/** "09 Dec 12:59 SGT" for an ISO time from the API. */
+function sgtTime(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return `${d.toLocaleString('en-GB', { timeZone: 'Asia/Singapore', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} SGT`
+}
 
-/** Live futures quotes; a contract the quote feed cannot price shows as not connected, never a placeholder. */
-function Commodities() {
+/** Futures from the API's macro feed; a contract it could not price shows as not connected, never a placeholder. */
+function Commodities({ rows }: { rows: CommodityRow[] }) {
   const language = useUIStore((s) => s.language)
   const isId = language === 'id'
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['quotes', 'batch', 'macro-commodities'],
-    queryFn: () => fetchBatchQuotes(COMMODITIES.map((c) => c.ticker)),
-    staleTime: 60_000,
-    refetchInterval: 120_000,
-  })
-  const quoteBy = new Map((data ?? []).map((q) => [q.ticker.toUpperCase(), q]))
-
   return (
     <Panel eyebrow={isId ? 'Kontrak berjangka, harga terakhir' : 'Futures, last price'} title={isId ? 'Komoditas' : 'Commodities'}>
-      {isError ? (
-        <ErrorState onRetry={() => refetch()} />
-      ) : isLoading ? (
-        <LoadingRows rows={4} />
-      ) : (
-        <ul className="grid gap-x-6 divide-y divide-[#16161a] text-[13px] sm:grid-cols-2 sm:divide-y-0">
-          {COMMODITIES.map((c) => {
-            const q = quoteBy.get(c.ticker)
-            return (
-              <li key={c.ticker} className="flex items-baseline justify-between gap-3 py-2">
-                <span className="flex-1 truncate text-[#e4e4e7]">{c.name[language]}</span>
-                {q ? (
-                  <>
-                    <span className="font-mono tabular-nums text-[#e4e4e7]">
-                      {formatNumber(q.current_price, 2)} <span className="text-[#52525b]">{c.unit}</span>
-                    </span>
-                    <Change value={q.change_percent} className="w-16 text-right" />
-                  </>
-                ) : (
-                  <NotConnected />
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      <ul className="grid gap-x-6 divide-y divide-[#16161a] text-[13px] sm:grid-cols-2 sm:divide-y-0">
+        {rows.map((c) => (
+          <li key={c.ticker} className="flex items-baseline justify-between gap-3 py-2" title={[c.source, sgtTime(c.as_of)].filter(Boolean).join(' · ')}>
+            <span className="flex-1 truncate text-[#e4e4e7]">{isId ? c.name_id : c.name}</span>
+            {c.status === 'ok' && c.price !== null ? (
+              <>
+                <span className="font-mono tabular-nums text-[#e4e4e7]">
+                  {formatNumber(c.price, 2)} <span className="text-[#52525b]">{c.unit}</span>
+                </span>
+                <Change value={c.change_percent} className="w-16 text-right" />
+              </>
+            ) : (
+              <NotConnected note={c.reason ?? undefined} />
+            )}
+          </li>
+        ))}
+      </ul>
     </Panel>
   )
 }
@@ -85,6 +70,7 @@ export function MacroPage({ layer }: { layer: Layer }) {
     staleTime: 300_000,
   })
   const banks = data?.central_banks ?? []
+  const wantsTreasury = layer === 'global' || layer === 'us'
 
   return (
     <div className="space-y-5 pb-16">
@@ -158,19 +144,35 @@ export function MacroPage({ layer }: { layer: Layer }) {
           {data?.fx && data.fx.length > 0 && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {data.fx.map((item) => (
-                <div key={item.ticker} className="rounded-lg border border-[#1f1f23] bg-[#0c0c0f] p-3">
-                  <div className="font-mono text-xs text-[#71717a]">{item.ticker.replace('=X', '')}</div>
-                  <div className="mt-1 text-lg font-semibold tabular-nums text-[#f4f4f5]">
-                    {formatNumber(item.price, item.price > 100 ? 2 : 4)}
-                  </div>
-                  <Change value={item.change_percent} className="text-xs" />
+                <div key={item.pair} className="rounded-lg border border-[#1f1f23] bg-[#0c0c0f] p-3">
+                  <div className="font-mono text-xs text-[#71717a]">{item.pair}</div>
+                  {item.status === 'ok' && item.rate !== null ? (
+                    <>
+                      <div className="mt-1 text-lg font-semibold tabular-nums text-[#f4f4f5]">
+                        {formatNumber(item.rate, item.rate > 100 ? 2 : 4)}
+                      </div>
+                      <Change value={item.change_percent} className="text-xs" />
+                      <div className="mt-1 text-[10px] text-[#52525b]">
+                        {item.source} · {sgtTime(item.as_of)}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="mt-2">
+                      <NotConnected note={item.reason ?? undefined} />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           )}
 
           <div className="grid gap-4 lg:grid-cols-2">
-            {data?.treasury && (
+            {wantsTreasury && !isLoading && !(data?.treasury && data.treasury.curve.length > 0) && (
+              <Panel eyebrow="US Treasury" title={isId ? 'Kurva imbal hasil AS' : 'US yield curve'}>
+                <NotConnected note={isId ? 'kurva US Treasury gagal diambil' : 'the US Treasury curve could not be fetched'} />
+              </Panel>
+            )}
+            {data?.treasury && data.treasury.curve.length > 0 && (
               <Panel
                 eyebrow={data.treasury.source}
                 title={isId ? 'Kurva imbal hasil AS (vs 1 bulan lalu)' : 'US yield curve (vs 1 month ago)'}
@@ -206,9 +208,11 @@ export function MacroPage({ layer }: { layer: Layer }) {
             <Panel eyebrow="World Bank" title={isId ? 'Inflasi tahunan (CPI)' : 'Annual inflation (CPI)'}>
               {isLoading ? (
                 <LoadingRows rows={3} />
+              ) : !data || data.inflation.length === 0 ? (
+                <NotConnected note={isId ? 'World Bank tidak mengirim angka CPI' : 'the World Bank sent no CPI figures'} />
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {data?.inflation.map((item) => (
+                  {data.inflation.map((item) => (
                     <div key={item.country}>
                       <div className="text-xs text-[#71717a]">{item.label}</div>
                       <div className="mt-1 text-2xl font-semibold tabular-nums text-[#f4f4f5]">{item.cpi_pct.toFixed(2)}%</div>
@@ -221,14 +225,14 @@ export function MacroPage({ layer }: { layer: Layer }) {
                 <div className="mt-3 flex justify-between border-t border-[#16161a] pt-2 text-[13px]">
                   <span className="text-[#a1a1aa]">SORA ({data.mas.source})</span>
                   <span className="font-mono tabular-nums text-[#e4e4e7]">
-                    {data.mas.sora_pct !== null ? `${data.mas.sora_pct.toFixed(3)}% · ${data.mas.as_of}` : <NotConnected />}
+                    {data.mas.sora_pct !== null ? `${data.mas.sora_pct.toFixed(3)}% · ${data.mas.as_of}` : <NotConnected note={data.mas.reason ?? undefined} />}
                   </span>
                 </div>
               )}
             </Panel>
           </div>
 
-          {layer === 'global' && <Commodities />}
+          {data && data.commodities.length > 0 && <Commodities rows={data.commodities} />}
         </>
       )}
     </div>

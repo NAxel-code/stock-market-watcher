@@ -564,6 +564,80 @@ class LayerStockRow(BaseModel):
     fifty_two_week_position: float | None = None
 
 
+class TreasuryPoint(BaseModel):
+    tenor: str
+    yield_pct: float | None = None
+    yield_1m_ago_pct: float | None = None
+    change_1m_bps: float | None = None
+
+
+class TreasuryCurve(BaseModel):
+    source: str
+    as_of_date: str | None = None  # the date of the data
+    curve: list[TreasuryPoint]
+    spread_10y_2y: float | None = None
+
+
+class MasSora(BaseModel):
+    sora_pct: float | None = None
+    as_of: str | None = None
+    source: str
+    reason: str | None = None
+
+
+class CpiRow(BaseModel):
+    country: str
+    label: str
+    cpi_pct: float
+    period: str
+    source: str
+
+
+class CentralBankRow(BaseModel):
+    market: Literal["US", "SGX", "IDX"]
+    bank: str
+    indicator: str
+    value_pct: float | None = None
+    as_of: str | None = None
+    source: str | None = None
+    status: Literal["connected", "manual", "not_connected"]
+    reason: str | None = None
+
+
+class MacroFxRow(BaseModel):
+    pair: str
+    rate: float | None = None
+    change_percent: float | None = None
+    as_of: str | None = None
+    source: str
+    status: Literal["ok", "not_connected"]
+    reason: str | None = None
+
+
+class CommodityRow(BaseModel):
+    ticker: str
+    name: str
+    name_id: str
+    unit: str
+    price: float | None = None
+    change_percent: float | None = None
+    as_of: str | None = None
+    source: str
+    status: Literal["ok", "not_connected"]
+    reason: str | None = None
+
+
+class MacroResponse(BaseModel):
+    as_of: str
+    market: Literal["GLOBAL", "US", "SGX", "IDX"]
+    treasury: TreasuryCurve | None = None
+    mas: MasSora | None = None
+    inflation: list[CpiRow]
+    central_banks: list[CentralBankRow]
+    fx: list[MacroFxRow]  # from the FX service, with its source and time
+    commodities: list[CommodityRow]
+
+
 class NewsArticle(BaseModel):
     title: str
     link: str
