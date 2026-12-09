@@ -35,6 +35,10 @@ def _get_jwt_secret() -> str:
     global _EPHEMERAL_DEV_SECRET
     if settings.jwt_secret_key:
         return settings.jwt_secret_key
+    # CI #41 phase 4: a hosted deployment fails closed. A per-instance key would sign sessions that the
+    # next serverless instance cannot read, so sign-in and stream tickets error out until the key is set.
+    if os.environ.get("VERCEL_ENV") in ("production", "preview"):
+        raise RuntimeError("JWT_SECRET_KEY is not set for this deployment; refusing to sign with a throwaway key")
     if _EPHEMERAL_DEV_SECRET is None:
         _EPHEMERAL_DEV_SECRET = secrets.token_urlsafe(32)
         logger.warning(
