@@ -4,6 +4,14 @@ on:
   push:
     branches: ["master"]
 
+permissions:
+  contents: read
+
+# Deploys run one at a time and are never cancelled half-way.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 env:
   GCP_REGION: asia-southeast1
   SERVICE_NAME: stockpulse-api

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vitest coverage report (npm test -- --coverage), generated and gitignored.
+    "coverage/**",
   ]),
 ]);
 

@@ -148,7 +148,7 @@ describe('PortfolioPage', () => {
   })
 
   it('P4: draws the line, the 1Y comparison, the sleeves and the stock/FX split from the API', async () => {
-    vi.mocked(analyzeCustomPortfolio).mockResolvedValueOnce({
+    vi.mocked(analyzeCustomPortfolio).mockResolvedValue({
       ...mockAnalysis,
       total_stock_move_pnl_base: -1200,
       total_stock_move_pnl_percent: -1.41,
