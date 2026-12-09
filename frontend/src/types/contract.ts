@@ -61,4 +61,12 @@ export const contract = {
   newsArticle: covers<Ui.NewsArticle, Api.NewsArticle>(true),
   unavailableFeed: covers<Ui.UnavailableFeed, Api.UnavailableFeed>(true),
   newsFeed: covers<Ui.NewsFeedResponse, Api.NewsFeedResponse>(true),
+  treasuryPoint: covers<Ui.TreasuryPoint, Api.TreasuryPoint>(true),
+  treasury: covers<Ui.TreasuryCurve, Api.TreasuryCurve>(true),
+  sora: covers<Ui.MasSora, Api.MasSora>(true),
+  cpi: covers<Ui.CpiRow, Api.CpiRow>(true),
+  centralBank: covers<Ui.CentralBankRow, Api.CentralBankRow>(true),
+  macroFx: covers<Ui.MacroFxRow, Api.MacroFxRow>(true),
+  commodity: covers<Ui.CommodityRow, Api.CommodityRow>(true),
+  macro: covers<Ui.MacroIntelligenceResponse, Api.MacroResponse>(true),
 }

@@ -4,6 +4,7 @@ from app.core.security import require_admin
 from app.models.schemas import (
     CalendarEventsResponse,
     FXRatesResponse,
+    MacroResponse,
     MarketsOverviewResponse,
     MarketStatusResponse,
     MarketSummaryResponse,
@@ -75,9 +76,9 @@ def trigger_data_collection():
     return data_collector.run_collection_cycle()
 
 
-@router.get("/macro")
+@router.get("/macro", response_model=MacroResponse)
 def get_macro_intelligence(response: Response, market: str = MARKET_QUERY):
-    """Live US Treasury Yield Curve, MAS SORA, World Bank CPI, central banks and FX, scoped to a market layer."""
+    """US Treasury curve, MAS SORA, World Bank CPI, central banks, FX (from the FX service) and commodities."""
     response.headers["Cache-Control"] = "public, max-age=300, s-maxage=300"
     return intelligence.get_live_macro_data(market=parse_market(market))
 

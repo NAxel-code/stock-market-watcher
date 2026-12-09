@@ -25,7 +25,7 @@ import httpx
 import yfinance as yf
 from cachetools import TTLCache
 
-from app.services import macro_calendar
+from app.services import fx, macro_calendar
 from app.services.fx import FXUnavailable
 from app.services.market_universe import MarketParam, markets_for, tickers_for
 
@@ -91,24 +91,27 @@ def _fetch_us_treasury_curve() -> dict[str, Any]:
     # Fallback via yfinance Treasury yield indices
     yf_map = [("3M", "^IRX"), ("5Y", "^FVX"), ("10Y", "^TNX"), ("30Y", "^TYX")]
     curve = []
+    last_day: str | None = None
     for lbl, sym in yf_map:
         try:
             h = yf.Ticker(sym).history(period="2mo", interval="1d")
             if not h.empty:
+                last_day = max(last_day, h.index[-1].date().isoformat()) if last_day else h.index[-1].date().isoformat()
                 now_v = round(float(h["Close"].iloc[-1]), 2)
-                prev_v = round(float(h["Close"].iloc[0]), 2)
+                # "vs 1 month ago" means 21 trading days back, not the first bar of a 2-month window.
+                prev_v = round(float(h["Close"].iloc[-22]), 2) if len(h) >= 22 else None
                 curve.append({
                     "tenor": lbl,
                     "yield_pct": now_v,
                     "yield_1m_ago_pct": prev_v,
-                    "change_1m_bps": round((now_v - prev_v) * 100, 1),
+                    "change_1m_bps": round((now_v - prev_v) * 100, 1) if prev_v is not None else None,
                 })
         except Exception:
             continue
 
     return {
         "source": "Yahoo Finance Treasury Indices (Fallback)",
-        "as_of_date": datetime.now(UTC).strftime("%Y-%m-%d"),
+        "as_of_date": last_day,  # the date of the data, not the date it was fetched
         "curve": curve,
         "spread_10y_2y": None,
     }
@@ -208,7 +211,58 @@ def _fetch_world_bank_cpi() -> list[dict[str, Any]]:
 
 
 _CPI_COUNTRY = {"US": "USA", "SGX": "SGP", "IDX": "IDN"}
-_FX_FOR = {"US": ["DX-Y.NYB"], "SGX": ["USDSGD=X"], "IDX": ["USDIDR=X"]}
+# FX cards come from the FX service (D4), its one home, with its source and time.
+_MACRO_PAIRS = {
+    "GLOBAL": ["USD/SGD", "USD/IDR", "SGD/IDR", "USD/JPY"],
+    "US": ["EUR/USD", "USD/JPY"],
+    "SGX": ["USD/SGD", "SGD/IDR"],
+    "IDX": ["USD/IDR", "SGD/IDR"],
+}
+
+# Futures shown on the Global macro page: (ticker, name, Indonesian name, unit).
+_COMMODITIES = [
+    ("BZ=F", "Brent crude", "Minyak Brent", "$/bbl"),
+    ("CL=F", "WTI crude", "Minyak WTI", "$/bbl"),
+    ("GC=F", "Gold", "Emas", "$/oz"),
+    ("HG=F", "Copper", "Tembaga", "$/lb"),
+]
+
+
+def _fx_rows(market: str) -> list[dict[str, Any]]:
+    snap = fx.snapshot()
+    by_pair = {p["pair"]: p for p in snap["pairs"]}
+    return [
+        {
+            "pair": pair,
+            "rate": by_pair[pair]["rate"],
+            "change_percent": by_pair[pair]["change_percent"],
+            "as_of": by_pair[pair]["as_of"],
+            "source": snap["source"],
+            "status": by_pair[pair]["status"],
+            "reason": by_pair[pair]["reason"],
+        }
+        for pair in _MACRO_PAIRS[market]
+    ]
+
+
+def _commodity_rows(quotes: list[Any]) -> list[dict[str, Any]]:
+    by = {q.ticker.upper(): q for q in quotes}
+    rows = []
+    for ticker, name, name_id, unit in _COMMODITIES:
+        q = by.get(ticker)
+        rows.append({
+            "ticker": ticker,
+            "name": name,
+            "name_id": name_id,
+            "unit": unit,
+            "price": q.current_price if q else None,
+            "change_percent": q.change_percent if q else None,
+            "as_of": q.as_of if q else None,
+            "source": "Yahoo Finance",
+            "status": "ok" if q else "not_connected",
+            "reason": None if q else "Yahoo Finance sent no quote for this contract",
+        })
+    return rows
 
 
 def _fetch_fed_target_upper() -> dict[str, Any] | None:
@@ -240,6 +294,7 @@ def _central_banks(
             "as_of": fed["as_of"] if fed else None,
             "source": "NY Fed (EFFR target range)",
             "status": "connected" if fed else "not_connected",
+            "reason": None if fed else "NY Fed rates API did not answer",
         })
     if "SGX" in markets:
         sora = mas.get("sora_pct") if mas else None
@@ -275,7 +330,6 @@ def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
     from app.services import yahoo_finance as yf_service
 
     markets = markets_for(market)
-    fx_symbols = ["USDSGD=X", "USDIDR=X", "USDJPY=X", "DX-Y.NYB"] if market == "GLOBAL" else _FX_FOR[market]
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         f_treasury = pool.submit(_fetch_us_treasury_curve) if "US" in markets else None
@@ -283,26 +337,19 @@ def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
         f_mas = pool.submit(_fetch_mas_sora) if "SGX" in markets else None
         f_bi = pool.submit(_fetch_bi_rate) if "IDX" in markets else None
         f_cpi = pool.submit(_fetch_world_bank_cpi)
-        f_fx = pool.submit(yf_service.get_batch_quotes, fx_symbols)
+        f_fx = pool.submit(_fx_rows, market)
+        f_com = pool.submit(yf_service.get_batch_quotes, [c[0] for c in _COMMODITIES]) if market == "GLOBAL" else None
 
         treasury = f_treasury.result() if f_treasury else None
         fed = f_fed.result() if f_fed else None
         mas = f_mas.result() if f_mas else None
         bi = f_bi.result() if f_bi else None
         cpi = f_cpi.result()
-        fx_quotes = f_fx.result()
+        fx_rows = f_fx.result()
+        commodities = _commodity_rows(f_com.result()) if f_com else []
 
     if market != "GLOBAL":
         cpi = [c for c in cpi if c.get("country") == _CPI_COUNTRY[market]]
-
-    fx_cards = [
-        {
-            "ticker": q.ticker,
-            "price": q.current_price,
-            "change_percent": q.change_percent,
-        }
-        for q in fx_quotes
-    ]
 
     data = {
         "as_of": datetime.now(UTC).isoformat(),
@@ -311,7 +358,8 @@ def get_live_macro_data(market: MarketParam = "GLOBAL") -> dict[str, Any]:
         "mas": mas,
         "inflation": cpi,
         "central_banks": _central_banks(markets, fed, mas, bi),
-        "fx": fx_cards,
+        "fx": fx_rows,
+        "commodities": commodities,
     }
     _macro_cache[market] = data
     return data

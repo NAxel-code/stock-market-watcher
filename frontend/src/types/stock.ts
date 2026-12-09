@@ -550,38 +550,69 @@ export interface CentralBankRow {
   reason?: string | null
 }
 
+export interface TreasuryPoint {
+  tenor: string
+  yield_pct: number | null
+  yield_1m_ago_pct: number | null
+  change_1m_bps: number | null
+}
+
+export interface TreasuryCurve {
+  source: string
+  /** The date of the data, not the date it was fetched. */
+  as_of_date: string | null
+  curve: TreasuryPoint[]
+  spread_10y_2y: number | null
+}
+
+export interface MasSora {
+  sora_pct: number | null
+  as_of: string | null
+  source: string
+  reason?: string | null
+}
+
+export interface CpiRow {
+  country: string
+  label: string
+  cpi_pct: number
+  period: string
+  source: string
+}
+
+/** An FX card, taken from the FX service with its source and time. */
+export interface MacroFxRow {
+  pair: string
+  rate: number | null
+  change_percent: number | null
+  as_of: string | null
+  source: string
+  status: 'ok' | 'not_connected'
+  reason?: string | null
+}
+
+export interface CommodityRow {
+  ticker: string
+  name: string
+  name_id: string
+  unit: string
+  price: number | null
+  change_percent: number | null
+  as_of: string | null
+  source: string
+  status: 'ok' | 'not_connected'
+  reason?: string | null
+}
+
 export interface MacroIntelligenceResponse {
   as_of: string
-  market?: 'GLOBAL' | 'US' | 'SGX' | 'IDX'
-  central_banks?: CentralBankRow[]
-  treasury: {
-    source: string
-    as_of_date: string
-    curve: Array<{
-      tenor: string
-      yield_pct: number | null
-      yield_1m_ago_pct: number | null
-      change_1m_bps: number | null
-    }>
-    spread_10y_2y: number | null
-  } | null
-  mas: {
-    sora_pct: number | null
-    as_of: string | null
-    source: string
-  } | null
-  inflation: Array<{
-    country: string
-    label: string
-    cpi_pct: number
-    period: string
-    source: string
-  }>
-  fx: Array<{
-    ticker: string
-    price: number
-    change_percent: number
-  }>
+  market: 'GLOBAL' | 'US' | 'SGX' | 'IDX'
+  central_banks: CentralBankRow[]
+  treasury: TreasuryCurve | null
+  mas: MasSora | null
+  inflation: CpiRow[]
+  fx: MacroFxRow[]
+  commodities: CommodityRow[]
 }
 
 export interface NewsArticle {

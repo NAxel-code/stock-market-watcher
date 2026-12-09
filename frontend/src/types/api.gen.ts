@@ -107,11 +107,43 @@ export interface CalendarEventsResponse {
   events: CalendarEvent[]
 }
 
+export interface CentralBankRow {
+  market: "US" | "SGX" | "IDX"
+  bank: string
+  indicator: string
+  value_pct?: number | null
+  as_of?: string | null
+  source?: string | null
+  status: "connected" | "manual" | "not_connected"
+  reason?: string | null
+}
+
+export interface CommodityRow {
+  ticker: string
+  name: string
+  name_id: string
+  unit: string
+  price?: number | null
+  change_percent?: number | null
+  as_of?: string | null
+  source: string
+  status: "ok" | "not_connected"
+  reason?: string | null
+}
+
 export interface CompanyQuarter {
   period_end: string
   revenue?: number | null
   net_income?: number | null
   eps_diluted?: number | null
+}
+
+export interface CpiRow {
+  country: string
+  label: string
+  cpi_pct: number
+  period: string
+  source: string
 }
 
 export interface FXRateItem {
@@ -178,6 +210,27 @@ export interface LayerStockRow {
   fifty_two_week_position?: number | null
 }
 
+export interface MacroFxRow {
+  pair: string
+  rate?: number | null
+  change_percent?: number | null
+  as_of?: string | null
+  source: string
+  status: "ok" | "not_connected"
+  reason?: string | null
+}
+
+export interface MacroResponse {
+  as_of: string
+  market: "GLOBAL" | "US" | "SGX" | "IDX"
+  treasury?: TreasuryCurve | null
+  mas?: MasSora | null
+  inflation: CpiRow[]
+  central_banks: CentralBankRow[]
+  fx: MacroFxRow[]
+  commodities: CommodityRow[]
+}
+
 export interface MarketIndex {
   name: string
   ticker: string
@@ -242,6 +295,13 @@ export interface MarketsOverviewResponse {
   sovereign_rates: YieldCurvePoint[]
   commodities: MarketInstrument[]
   unusual_moves: UnusualMover[]
+}
+
+export interface MasSora {
+  sora_pct?: number | null
+  as_of?: string | null
+  source: string
+  reason?: string | null
 }
 
 export interface MomentumMetrics {
@@ -584,6 +644,20 @@ export interface TradePlan {
   risk_reward_ratio: string
   atr_14?: number | null
   rationale: string
+}
+
+export interface TreasuryCurve {
+  source: string
+  as_of_date?: string | null
+  curve: TreasuryPoint[]
+  spread_10y_2y?: number | null
+}
+
+export interface TreasuryPoint {
+  tenor: string
+  yield_pct?: number | null
+  yield_1m_ago_pct?: number | null
+  change_1m_bps?: number | null
 }
 
 export interface UnavailableFeed {
