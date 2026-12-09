@@ -82,6 +82,9 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
 
+      - name: No server secrets in the client bundle
+        run: bash ../scripts/check_client_secrets.sh .
+
   # Not blocking yet (#41 phase 5): findings go to the job summary; high/critical become blocking later.
   dependency-audit:
     runs-on: ubuntu-latest
@@ -116,3 +119,16 @@ jobs:
             npm audit --omit=dev 2>&1 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # CI #41 phase 4: no committed secrets in the commits a push or PR adds.
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
