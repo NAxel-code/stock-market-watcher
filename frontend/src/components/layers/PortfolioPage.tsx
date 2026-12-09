@@ -289,7 +289,9 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
               <button
                 type="button"
                 onClick={() => setIsAddModalOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#f4f4f5] hover:bg-white text-[#09090b] text-xs font-mono font-bold transition-all"
+                // Not until the holdings have loaded: the load would replace a position added before it lands.
+                disabled={isLoading}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#f4f4f5] hover:bg-white text-[#09090b] text-xs font-mono font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" />
                 <span>{language === 'id' ? 'Tambah Lot' : 'Add Position'}</span>

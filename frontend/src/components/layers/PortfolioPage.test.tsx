@@ -1,9 +1,9 @@
 import React from 'react'
 import '@testing-library/jest-dom/vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { PortfolioPage } from './PortfolioPage'
-import { analyzeCustomPortfolio, upsertPersistedHolding } from '@/lib/api'
+import { analyzeCustomPortfolio, fetchPersistedHoldings } from '@/lib/api'
 import { useUIStore } from '@/stores/useUIStore'
 
 const { mockAnalysis } = vi.hoisted(() => ({
@@ -147,36 +147,38 @@ describe('PortfolioPage', () => {
     expect(currencies).toEqual(['SGD'])
   })
 
-  it('a slow answer for an older list does not replace the analysis of the newer one', async () => {
+  it('a slow answer to an older request does not replace the answer to the newer one', async () => {
     useUIStore.setState({ displayCurrency: 'USD' })
     let answerInitial: (v: unknown) => void = () => {}
-    const withKo = {
+    const inSgd = {
       ...mockAnalysis,
-      holdings: [
-        ...mockAnalysis.holdings,
-        { ...mockAnalysis.holdings[0], holding: { ...mockAnalysis.holdings[0].holding, id: 'ko', ticker: 'KO', company_name: 'Coca-Cola Company' } },
-      ],
+      holdings: [{ ...mockAnalysis.holdings[0], holding: { ...mockAnalysis.holdings[0].holding, company_name: 'Answer in SGD' } }],
     }
     vi.mocked(analyzeCustomPortfolio)
       .mockReset()
       .mockImplementationOnce(() => new Promise((resolve) => { answerInitial = resolve }) as never)
-      .mockResolvedValue(withKo as never)
-
-    vi.mocked(upsertPersistedHolding).mockResolvedValue(undefined as never)
+      .mockResolvedValue(inSgd as never)
 
     render(<PortfolioPage layer="global" />)
     await waitFor(() => expect(vi.mocked(analyzeCustomPortfolio)).toHaveBeenCalledTimes(1))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add Position' }))
-    fireEvent.change(screen.getByPlaceholderText('e.g. NVDA, D05.SI, BBCA.JK, CSPX.L'), { target: { value: 'KO' } })
-    fireEvent.change(screen.getByPlaceholderText('e.g. NVIDIA Corporation'), { target: { value: 'Coca-Cola Company' } })
-    fireEvent.change(screen.getByPlaceholderText('e.g. 100'), { target: { value: '3' } })
-    fireEvent.change(screen.getByPlaceholderText('e.g. 115.00'), { target: { value: '60' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save Position' }))
-    // The answer for the newer list (with KO) arrives first; the one for the initial list arrives last.
+    // The currency changes while the first (USD) answer is still on its way; the SGD answer lands first.
+    act(() => useUIStore.setState({ displayCurrency: 'SGD' }))
     await waitFor(() => expect(vi.mocked(analyzeCustomPortfolio)).toHaveBeenCalledTimes(2))
     await act(async () => answerInitial(mockAnalysis))
-    await waitFor(() => expect(screen.getAllByText('Coca-Cola Company').length).toBeGreaterThan(0))
+
+    await waitFor(() => expect(screen.getAllByText('Answer in SGD').length).toBeGreaterThan(0))
+    expect(screen.queryByText('NVIDIA Corporation')).toBeNull()
+  })
+
+  it('does not offer Add Position until the holdings have loaded, so a load cannot overwrite a new position', async () => {
+    let load: (v: unknown) => void = () => {}
+    vi.mocked(fetchPersistedHoldings).mockImplementationOnce(() => new Promise((resolve) => { load = resolve }) as never)
+    render(<PortfolioPage layer="global" />)
+    expect(screen.getByRole('button', { name: 'Add Position' })).toBeDisabled()
+
+    await act(async () => load([mockAnalysis.holdings[0].holding]))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add Position' })).toBeEnabled())
   })
 
   it('renders institutional portfolio metrics and attribution', async () => {
