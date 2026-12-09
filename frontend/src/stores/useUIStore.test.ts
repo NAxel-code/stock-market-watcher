@@ -49,10 +49,28 @@ describe('useUIStore zustand store', () => {
     const served = ['NVDA', 'D05.SI', 'BMRI.JK']
     const spy = vi.spyOn(api, 'fetchDefaultWatchlist').mockResolvedValue(served)
     vi.spyOn(api, 'syncCloudWatchlist').mockResolvedValue({ owner_id: 'x', tickers: served, items: [] })
+    // Its one caller is the first-visit seed, which runs on an empty list.
+    useUIStore.setState({ watchlist: [], watchlistSeeded: false })
     await useUIStore.getState().resetToDefaultWatchlist()
     expect(spy).toHaveBeenCalledOnce()
     expect(useUIStore.getState().watchlist).toEqual(served)
     expect(useUIStore.getState().watchlistSeeded).toBe(true)
+    vi.restoreAllMocks()
+  })
+
+  it('keeps a ticker added while the default list was still loading', async () => {
+    let serve: (v: string[]) => void = () => {}
+    vi.spyOn(api, 'fetchDefaultWatchlist').mockImplementation(() => new Promise((resolve) => { serve = resolve }))
+    vi.spyOn(api, 'syncCloudWatchlist').mockResolvedValue({ owner_id: 'x', tickers: [], items: [] })
+    vi.spyOn(api, 'addCloudWatchlistTicker').mockResolvedValue(undefined as never)
+    useUIStore.setState({ watchlist: [], watchlistSeeded: false })
+
+    const seeding = useUIStore.getState().resetToDefaultWatchlist()
+    useUIStore.getState().addToWatchlist('KO')
+    serve(['AAPL', 'D05.SI'])
+    await seeding
+
+    expect(useUIStore.getState().watchlist).toEqual(['AAPL', 'D05.SI', 'KO'])
     vi.restoreAllMocks()
   })
 

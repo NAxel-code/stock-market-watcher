@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { PortfolioPage } from './PortfolioPage'
-import { analyzeCustomPortfolio } from '@/lib/api'
+import { analyzeCustomPortfolio, fetchPersistedHoldings } from '@/lib/api'
 import { useUIStore } from '@/stores/useUIStore'
 
 const { mockAnalysis } = vi.hoisted(() => ({
@@ -145,6 +145,40 @@ describe('PortfolioPage', () => {
     await new Promise((r) => setTimeout(r, 50))
     const currencies = vi.mocked(analyzeCustomPortfolio).mock.calls.map((c) => c[1])
     expect(currencies).toEqual(['SGD'])
+  })
+
+  it('a slow answer to an older request does not replace the answer to the newer one', async () => {
+    useUIStore.setState({ displayCurrency: 'USD' })
+    let answerInitial: (v: unknown) => void = () => {}
+    const inSgd = {
+      ...mockAnalysis,
+      holdings: [{ ...mockAnalysis.holdings[0], holding: { ...mockAnalysis.holdings[0].holding, company_name: 'Answer in SGD' } }],
+    }
+    vi.mocked(analyzeCustomPortfolio)
+      .mockReset()
+      .mockImplementationOnce(() => new Promise((resolve) => { answerInitial = resolve }) as never)
+      .mockResolvedValue(inSgd as never)
+
+    render(<PortfolioPage layer="global" />)
+    await waitFor(() => expect(vi.mocked(analyzeCustomPortfolio)).toHaveBeenCalledTimes(1))
+
+    // The currency changes while the first (USD) answer is still on its way; the SGD answer lands first.
+    act(() => useUIStore.setState({ displayCurrency: 'SGD' }))
+    await waitFor(() => expect(vi.mocked(analyzeCustomPortfolio)).toHaveBeenCalledTimes(2))
+    await act(async () => answerInitial(mockAnalysis))
+
+    await waitFor(() => expect(screen.getAllByText('Answer in SGD').length).toBeGreaterThan(0))
+    expect(screen.queryByText('NVIDIA Corporation')).toBeNull()
+  })
+
+  it('does not offer Add Position until the holdings have loaded, so a load cannot overwrite a new position', async () => {
+    let load: (v: unknown) => void = () => {}
+    vi.mocked(fetchPersistedHoldings).mockImplementationOnce(() => new Promise((resolve) => { load = resolve }) as never)
+    render(<PortfolioPage layer="global" />)
+    expect(screen.getByRole('button', { name: 'Add Position' })).toBeDisabled()
+
+    await act(async () => load([mockAnalysis.holdings[0].holding]))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add Position' })).toBeEnabled())
   })
 
   it('renders institutional portfolio metrics and attribution', async () => {

@@ -128,7 +128,9 @@ export const useUIStore = create<UIStore>()(
       watchlist: [],
       watchlistSeeded: false,
       resetToDefaultWatchlist: async () => {
-        const tickers = await fetchDefaultWatchlist()
+        const served = await fetchDefaultWatchlist()
+        // Anything added while the list was loading stays: the default list must not overwrite it.
+        const tickers = Array.from(new Set([...served, ...get().watchlist]))
         set({ watchlist: tickers, watchlistSeeded: true })
         if (typeof window !== 'undefined') {
           ensureClientWorkspaceId()

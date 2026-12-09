@@ -10,6 +10,7 @@ How StockPulse is built, checked and deployed (#41).
 | | GitHub Actions *CodeQL* | Python and TypeScript analysis. Findings appear under Security > Code scanning. |
 | | Vercel (Git integration) | A preview deployment of the PR: check `Vercel`. |
 | | GitHub Actions *Smoke test* | The six-ticker smoke test (`scripts/smoke_test.py`) against that preview: check `smoke`. |
+| | GitHub Actions *E2E* | The Playwright suite (`frontend/e2e`) against that preview: check `e2e`. It reports only until it has proven stable; then make it required. |
 | Merge to `master` | branch protection | The required checks above. |
 | Push to `master` | Vercel | Builds production. With **Deployment Checks** turned on (see below), the production domain moves to it only after `backend-test` and `frontend-test` pass on that commit. |
 | Production is live | GitHub Actions *Smoke test* | The smoke test against production. If it fails, the workflow opens (or comments on) an issue labelled `production-smoke`. |
@@ -52,7 +53,7 @@ This lists **names only**. Values live in Vercel (Project → Settings → Envir
 
 | Name | Used by |
 |---|---|
-| `VERCEL_AUTOMATION_BYPASS_SECRET` | Smoke test against protected Vercel deployments (Vercel → Deployment Protection → Protection Bypass for Automation). |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Smoke and e2e tests against protected Vercel deployments (Vercel → Deployment Protection → Protection Bypass for Automation). |
 | `GITHUB_TOKEN` (automatic) | gitleaks, and the issue the production smoke test opens. |
 
 Secret scanning and push protection are on for the repository.
