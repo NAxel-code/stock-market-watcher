@@ -76,11 +76,15 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   const [newSleeve, setNewSleeve] = useState<SleeveKey | ''>('')
 
   // B6: the whole portfolio is analysed; a market layer only gets its own holdings back (Global keeps all).
+  // Only the newest request may set the analysis: an older, slower answer (say, the initial load's,
+  // landing after a position was added) would otherwise put the old holdings back on screen.
+  const latestRequest = useRef(0)
   const runAnalysis = useCallback(async (items: PortfolioHoldingItem[], curr: string) => {
     if (!items.some((h) => tickerInLayer(h.ticker, layer))) return
+    const request = ++latestRequest.current
     try {
       const resp = await analyzeCustomPortfolio(items, curr, layerToMarket(layer))
-      setAnalysis(resp)
+      if (request === latestRequest.current) setAnalysis(resp)
     } catch (err) {
       console.error('Failed to analyze portfolio:', err)
     }
@@ -150,17 +154,14 @@ export function PortfolioPage({ layer }: { layer: Layer }) {
   // every edit to the API twice, and whichever answer came back last won.
   useEffect(() => {
     if (!holdings.some((h) => tickerInLayer(h.ticker, layer))) return
-    let active = true
+    const request = ++latestRequest.current
     analyzeCustomPortfolio(holdings, baseCurrency, layerToMarket(layer))
       .then((resp) => {
-        if (active) setAnalysis(resp)
+        if (request === latestRequest.current) setAnalysis(resp)
       })
       .catch((err) => {
         console.error('Failed to analyze portfolio:', err)
       })
-    return () => {
-      active = false
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- holdings is read, not a trigger (see above)
   }, [baseCurrency, layer])
 
