@@ -2,6 +2,36 @@
 
 How StockPulse is built, checked and deployed (#41).
 
+## Path to production
+
+| Step | Where | What has to pass |
+|---|---|---|
+| PR opened or updated | GitHub Actions *Test and Build Pipeline* | `backend-test` (ruff, pytest incl. the `api.gen.ts` contract check), `frontend-test` (eslint, typecheck, Vitest, `next build`, client-bundle secret check), `secret-scan` (gitleaks). `dependency-audit` reports only. |
+| | GitHub Actions *CodeQL* | Python and TypeScript analysis. Findings appear under Security > Code scanning. |
+| | Vercel (Git integration) | A preview deployment of the PR: check `Vercel`. |
+| | GitHub Actions *Smoke test* | The six-ticker smoke test (`scripts/smoke_test.py`) against that preview: check `smoke`. |
+| Merge to `master` | branch protection | The required checks above. |
+| Push to `master` | Vercel | Builds production. With **Deployment Checks** turned on (see below), the production domain moves to it only after `backend-test` and `frontend-test` pass on that commit. |
+| Production is live | GitHub Actions *Smoke test* | The smoke test against production. If it fails, the workflow opens (or comments on) an issue labelled `production-smoke`. |
+
+The backend is the Vercel `backend` service (`vercel.json` sends `/api/*` to FastAPI). `backend/Dockerfile` and `docker-compose.yml` are for local runs only.
+
+### Vercel Deployment Checks (set once, in the Vercel dashboard)
+
+Project → Settings → **Deployment Checks** → add the GitHub checks `backend-test` and `frontend-test`.
+- Production deployments are still built, but they are not given the production domain until those checks pass.
+- *Force Promote* overrides this.
+- Docs: https://vercel.com/docs/deployment-checks
+
+## Rollback
+
+If production is broken (the production smoke failed, or someone reports it):
+
+1. **Dashboard, one click:** Vercel → Deployments → the last good production deployment → **Instant Rollback**.
+2. **CLI:** `vercel rollback` (rolls back to the previous production deployment), or `vercel rollback <deployment-url>`. This needs a logged-in Vercel CLI linked to the project.
+3. Then fix forward with a PR. An Instant Rollback keeps automatic production deploys paused until a deployment is promoted again (Vercel → Deployments → *Promote*), so promote the fixed deployment.
+4. Close the `production-smoke` issue with a link to the fix.
+
 ## Secrets and runtime configuration
 
 This lists **names only**. Values live in Vercel (Project → Settings → Environment Variables) or in GitHub (Settings → Secrets and variables → Actions). They never go in the repository, issues or logs.
@@ -23,7 +53,7 @@ This lists **names only**. Values live in Vercel (Project → Settings → Envir
 | Name | Used by |
 |---|---|
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Smoke test against protected Vercel deployments (Vercel → Deployment Protection → Protection Bypass for Automation). |
-| `GITHUB_TOKEN` (automatic) | gitleaks. |
+| `GITHUB_TOKEN` (automatic) | gitleaks, and the issue the production smoke test opens. |
 
 Secret scanning and push protection are on for the repository.
 

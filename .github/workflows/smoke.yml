@@ -27,8 +27,56 @@ jobs:
           python -m playwright install --with-deps chromium
 
       - name: Run smoke test
+        id: run
         env:
           # Vercel > Project Settings > Deployment Protection > Protection Bypass for Automation
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           DEPLOY_URL: ${{ github.event.deployment_status.environment_url }}
         run: python scripts/smoke_test.py --base-url "$DEPLOY_URL" --api-url "$DEPLOY_URL"
+
+      - name: Summary
+        if: always()
+        env:
+          ENVIRONMENT: ${{ github.event.deployment.environment }}
+          SHA: ${{ github.event.deployment.sha }}
+          DEPLOY_URL: ${{ github.event.deployment_status.environment_url }}
+          OUTCOME: ${{ steps.run.outcome }}
+        run: |
+          {
+            echo "## Smoke test: $ENVIRONMENT"
+            echo "- Commit: \`$SHA\`"
+            echo "- URL: $DEPLOY_URL"
+            echo "- Result: **$OUTCOME**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # CI #41 phase 2: a production smoke failure opens (or comments on) one tracking issue.
+  # Roll back with Vercel Instant Rollback; see docs/Deployment-StockPulse.md.
+  report-production-failure:
+    needs: smoke
+    if: failure() && github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the production-smoke issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.deployment.sha }}
+          DEPLOY_URL: ${{ github.event.deployment_status.environment_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create production-smoke --color B60205 --description "Production smoke test failed" --force
+          body="The six-ticker smoke test failed against production.
+
+          - Commit: \`$SHA\`
+          - Deployment: $DEPLOY_URL
+          - Run: $RUN_URL
+
+          Roll back: Vercel > Deployments > last good production deployment > Instant Rollback (docs/Deployment-StockPulse.md), then fix forward."
+          open=$(gh issue list --label production-smoke --state open --json number -q '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "Production smoke test failed" --label production-smoke --label bug --body "$body"
+          fi
