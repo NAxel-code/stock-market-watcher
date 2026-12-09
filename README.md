@@ -128,7 +128,7 @@ Algorithmic technical intelligence engine built on classical quantitative tradin
 | **Data Provider** | **yfinance (Yahoo Finance)** + **cachetools** | Zero-cost market data provider with in-memory TTL caching |
 | **Database & Auth** | **Supabase (PostgreSQL)** | Persistent watchlist, price alerts, and auth-ready schema |
 | **Testing** | **Vitest** (100 tests), **Pytest** (86 tests) | 100% test pass rate across unit and service suites (186 tests total) |
-| **Deployment** | [**Vercel Serverless**](https://stock-market-watcher-lemon.vercel.app) | Live production monorepo deployment with serverless routing |
+| **Deployment** | [**Vercel Serverless**](https://stock-market-watcher-lemon.vercel.app) | Frontend and FastAPI backend are both Vercel services (`vercel.json`); Vercel deploys every PR as a preview and `master` as production. `backend/Dockerfile` and `docker-compose.yml` are for local runs only |
 
 ---
 
