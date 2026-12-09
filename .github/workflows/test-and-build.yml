@@ -81,3 +81,38 @@ jobs:
           NEXT_PUBLIC_API_URL: http://localhost:8000
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+
+  # Not blocking yet (#41 phase 5): findings go to the job summary; high/critical become blocking later.
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: pip-audit (non-blocking)
+        run: |
+          pip install pip-audit
+          {
+            echo "## pip-audit (backend/requirements.txt)"
+            echo '```'
+            pip-audit -r backend/requirements.txt 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: npm audit, production dependencies (non-blocking)
+        run: |
+          {
+            echo "## npm audit --omit=dev"
+            echo '```'
+            npm audit --omit=dev 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
