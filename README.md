@@ -126,7 +126,7 @@ Algorithmic technical intelligence engine built on classical quantitative tradin
 | **State Management** | **TanStack Query v5** & **Zustand v5** | Server-state caching and centralized client store with `localStorage` persistence |
 | **Backend API** | **FastAPI (Python 3.12)** | Asynchronous Python REST API with Pydantic v2 validation and technical desk math |
 | **Data Provider** | **yfinance (Yahoo Finance)** + **cachetools** | Zero-cost market data provider with in-memory TTL caching |
-| **Database & Auth** | **SQLite** (`backend/app/db/store.py`) | Users, watchlists, portfolios and alerts. On Vercel the file sits in an instance's ephemeral `/tmp`, so production storage is best-effort until the storage decision lands (see `docs/Deployment-StockPulse.md`); the Supabase settings are not wired in |
+| **Database & Auth** | **SQLite** (`backend/app/db/store.py`) | Users, watchlists, portfolios and alerts. On Vercel the file sits in an instance's ephemeral `/tmp`, so production storage is best-effort until the storage decision in #46 lands; the Supabase settings are not wired in |
 | **Testing** | **Vitest** (100 tests), **Pytest** (86 tests) | 100% test pass rate across unit and service suites (186 tests total) |
 | **Deployment** | [**Vercel Serverless**](https://stock-market-watcher-lemon.vercel.app) | Frontend and FastAPI backend are both Vercel services (`vercel.json`); Vercel deploys every PR as a preview and `master` as production. `backend/Dockerfile` and `docker-compose.yml` are for local runs only |
 

@@ -33,4 +33,4 @@ Secret scanning and push protection are on for the repository.
 - With `DATABASE_PATH` set, it uses that file.
 - On Vercel (`VERCEL` set) without it, it uses `/tmp/stockpulse.db`.
 
-A serverless instance's `/tmp` is **ephemeral and not shared**. Saved state can disappear on a cold start, and two instances do not see each other's writes. The Supabase settings are not wired into the store. Until this is decided, treat production storage as best-effort. The decision is tracked in its own issue.
+A serverless instance's `/tmp` is **ephemeral and not shared**. Saved state can disappear on a cold start, and two instances do not see each other's writes. The Supabase settings are not wired into the store. Until this is decided, treat production storage as best-effort. The decision is tracked in #46.
