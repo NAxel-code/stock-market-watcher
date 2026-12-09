@@ -5,6 +5,9 @@ name: Smoke test
 on:
   deployment_status:
 
+permissions:
+  contents: read
+
 jobs:
   smoke:
     if: github.event.deployment_status.state == 'success'
