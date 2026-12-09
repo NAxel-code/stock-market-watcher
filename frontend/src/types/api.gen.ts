@@ -268,6 +268,25 @@ export interface MoversResponse {
   most_active: LayerStockRow[]
 }
 
+export interface NewsArticle {
+  title: string
+  link: string
+  source: string
+  published_at?: string | null
+  published_display: string
+  tags: string[]
+  market: "US" | "SGX" | "IDX"
+}
+
+export interface NewsFeedResponse {
+  as_of: string
+  lens: string
+  market: "GLOBAL" | "US" | "SGX" | "IDX"
+  count: number
+  articles: NewsArticle[]
+  unavailable_feeds: UnavailableFeed[]
+}
+
 export interface PerformancePoint {
   date: string
   portfolio: number
@@ -565,6 +584,12 @@ export interface TradePlan {
   risk_reward_ratio: string
   atr_14?: number | null
   rationale: string
+}
+
+export interface UnavailableFeed {
+  source: string
+  market: "US" | "SGX" | "IDX"
+  reason: string
 }
 
 export interface UnusualMover {

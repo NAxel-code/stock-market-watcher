@@ -48,6 +48,7 @@ def test_market_news_endpoint(client) -> None:
             "published_at": "2026-11-29T10:00:00+00:00",
             "published_display": "29 Nov · 18:00 SGT",
             "tags": ["US", "TECH"],
+            "market": "US",
         }
     ]
     with patch("app.services.intelligence._parse_rss_feed", return_value=sample):

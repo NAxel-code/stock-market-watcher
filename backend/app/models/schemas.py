@@ -564,6 +564,31 @@ class LayerStockRow(BaseModel):
     fifty_two_week_position: float | None = None
 
 
+class NewsArticle(BaseModel):
+    title: str
+    link: str
+    source: str
+    published_at: str | None = None  # None when the feed gave no date; no time is made up
+    published_display: str
+    tags: list[str]
+    market: Literal["US", "SGX", "IDX"]
+
+
+class UnavailableFeed(BaseModel):
+    source: str
+    market: Literal["US", "SGX", "IDX"]
+    reason: str
+
+
+class NewsFeedResponse(BaseModel):
+    as_of: str
+    lens: str
+    market: Literal["GLOBAL", "US", "SGX", "IDX"]
+    count: int
+    articles: list[NewsArticle]
+    unavailable_feeds: list[UnavailableFeed]  # feeds that did not answer, so the page can say which
+
+
 class CalendarEvent(BaseModel):
     date_iso: str
     datetime_iso: str | None = None

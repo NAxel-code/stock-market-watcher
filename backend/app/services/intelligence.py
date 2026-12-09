@@ -326,56 +326,58 @@ def _strip_publisher(title: str, source: str) -> str:
     return title
 
 
+_TAG_WORDS = {
+    # Whole words only: "AI" must not match SAID or MAIN, "RATE" not CORPORATE, "MAS" not CHRISTMAS.
+    "TECH": re.compile(r"\b(NVDA|NVIDIA|AAPL|APPLE|MSFT|MICROSOFT|AI|TECH|TECHNOLOGY)\b"),
+    "MACRO": re.compile(r"\b(FED|FOMC|RATES?|INFLATION|CPI|TREASURY|TREASURIES|YIELDS?|BI-RATE)\b"),
+    "ASIA": re.compile(r"\b(INDONESIA|INDONESIAN|IHSG|IDX|BI-RATE|RUPIAH|SINGAPORE|SGX|MAS)\b"),
+}
+
+
+def _news_tags(title: str, default_tag: str) -> list[str]:
+    t_upper = title.upper()
+    return [default_tag] + [tag for tag, words in _TAG_WORDS.items() if tag != default_tag and words.search(t_upper)]
+
+
 def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str = "US") -> list[dict[str, Any]]:
-    """Parse an RSS 2.0 XML feed into normalized headline items."""
+    """Parse an RSS 2.0 XML feed into normalized headline items. A feed that does not answer raises, so the
+    caller can name it instead of quietly leaving its headlines out."""
     items: list[dict[str, Any]] = []
-    try:
-        with httpx.Client(timeout=6.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
-            resp = client.get(url)
-            if resp.status_code != 200:
-                return items
-            root = ET.fromstring(resp.text)
-            for el in root.findall(".//item")[:15]:
-                title = (el.findtext("title") or "").strip()
-                link = (el.findtext("link") or "").strip()
-                pub_raw = (el.findtext("pubDate") or "").strip()
-                src_el = el.find("source")
-                source = (src_el.text.strip() if src_el is not None and src_el.text else default_source)
+    with httpx.Client(timeout=6.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
+        resp = client.get(url)
+    if resp.status_code != 200:
+        raise RuntimeError(f"HTTP {resp.status_code}")
+    root = ET.fromstring(resp.text)
+    for el in root.findall(".//item")[:15]:
+        title = (el.findtext("title") or "").strip()
+        link = (el.findtext("link") or "").strip()
+        pub_raw = (el.findtext("pubDate") or "").strip()
+        src_el = el.find("source")
+        source = (src_el.text.strip() if src_el is not None and src_el.text else default_source)
 
-                title = _strip_publisher(title, source)
-                if not title or not link:
-                    continue
+        title = _strip_publisher(title, source)
+        if not title or not link:
+            continue
 
-                pub_iso: str | None = None  # an undated headline gets no made-up time
-                pub_display = ""
-                if pub_raw:
-                    try:
-                        dt = parsedate_to_datetime(pub_raw)
-                        pub_iso = dt.astimezone(UTC).isoformat()
-                        pub_display = dt.astimezone(ZoneInfo("Asia/Singapore")).strftime("%d %b · %H:%M SGT")
-                    except Exception:
-                        pass
+        pub_iso: str | None = None  # an undated headline gets no made-up time
+        pub_display = ""
+        if pub_raw:
+            try:
+                dt = parsedate_to_datetime(pub_raw)
+                pub_iso = dt.astimezone(UTC).isoformat()
+                pub_display = dt.astimezone(ZoneInfo("Asia/Singapore")).strftime("%d %b · %H:%M SGT")
+            except Exception:
+                pass
 
-                t_upper = title.upper()
-                tags = [default_tag]
-                if any(k in t_upper for k in ("NVDA", "NVIDIA", "AAPL", "APPLE", "MSFT", "MICROSOFT", "AI", "TECH")):
-                    tags.append("TECH")
-                if any(k in t_upper for k in ("FED", "FOMC", "RATE", "INFLATION", "CPI", "TREASURY", "YIELD")):
-                    tags.append("MACRO")
-                if any(k in t_upper for k in ("INDONESIA", "IHSG", "IDX", "BI-RATE", "RUPIAH", "SINGAPORE", "SGX", "MAS")):
-                    tags.append("ASIA")
-
-                items.append({
-                    "title": title,
-                    "link": link,
-                    "source": source,
-                    "published_at": pub_iso,
-                    "published_display": pub_display,
-                    "tags": list(dict.fromkeys(tags)),
-                    "market": market,
-                })
-    except Exception as exc:
-        logger.debug("RSS parse failed for %s: %s", url, exc)
+        items.append({
+            "title": title,
+            "link": link,
+            "source": source,
+            "published_at": pub_iso,
+            "published_display": pub_display,
+            "tags": _news_tags(title, default_tag),
+            "market": market,
+        })
     return items
 
 
@@ -409,10 +411,15 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
     feeds = [(url, src, tag, m) for m in markets_for(market) for url, src, tag in _NEWS_FEEDS[m]]
 
     all_items: list[dict[str, Any]] = []
+    unavailable: list[dict[str, str]] = []
     with ThreadPoolExecutor(max_workers=len(feeds)) as pool:
-        futures = [pool.submit(_parse_rss_feed, url, src, tag, m) for url, src, tag, m in feeds]
-        for f in futures:
-            all_items.extend(f.result())
+        futures = [(pool.submit(_parse_rss_feed, url, src, tag, m), src, m) for url, src, tag, m in feeds]
+        for f, src, m in futures:
+            try:
+                all_items.extend(f.result())
+            except Exception as exc:  # named in the response, not dropped in silence
+                logger.info("News feed %s (%s) did not answer: %s", src, m, exc)
+                unavailable.append({"source": src, "market": m, "reason": (str(exc) or type(exc).__name__)[:120]})
 
     # Deduplicate by title and sort newest first
     seen_titles: set[str] = set()
@@ -425,7 +432,7 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
         unique_items.append(item)
 
     if lens != "ALL":
-        filtered = [i for i in unique_items if lens in i["tags"] or lens in i["title"].upper()]
+        filtered = [i for i in unique_items if lens in i["tags"]]
     else:
         filtered = unique_items
 
@@ -435,6 +442,7 @@ def get_live_news_feed(lens: str = "ALL", market: MarketParam = "GLOBAL") -> dic
         "market": market,
         "count": len(filtered[:30]),
         "articles": filtered[:30],
+        "unavailable_feeds": unavailable,
     }
     _news_cache[cache_key] = result
     return result

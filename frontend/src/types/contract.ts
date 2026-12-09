@@ -58,4 +58,7 @@ export const contract = {
   calendarEvent: covers<Ui.CalendarEvent, Api.CalendarEvent>(true),
   quarterTracker: covers<Ui.QuarterTracker, Api.QuarterTracker>(true),
   calendar: covers<Ui.CalendarEventsResponse, Api.CalendarEventsResponse>(true),
+  newsArticle: covers<Ui.NewsArticle, Api.NewsArticle>(true),
+  unavailableFeed: covers<Ui.UnavailableFeed, Api.UnavailableFeed>(true),
+  newsFeed: covers<Ui.NewsFeedResponse, Api.NewsFeedResponse>(true),
 }
