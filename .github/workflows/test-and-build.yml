@@ -31,7 +31,8 @@ jobs:
       - name: Lint with Ruff
         run: ruff check .
 
-      - name: Type check with mypy
+      # Not blocking yet: strict mypy reports 97 errors in 25 files (tracked in #41).
+      - name: Type check with mypy (non-blocking, #41)
         run: mypy app/ --ignore-missing-imports
         continue-on-error: true
 
