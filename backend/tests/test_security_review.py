@@ -181,3 +181,30 @@ def test_sec6_sign_in_does_not_take_over_the_shared_workspace(client: TestClient
     token = _register(client, workspace_id="default")
     assert client.get("/api/v1/alerts", headers=_bearer(token)).json() == []
     assert len(store.list_alerts(security.SHARED_OWNER_ID)) == 1
+
+
+# SEC9: the JWT library was replaced (python-jose -> PyJWT); what is accepted must not change
+def test_sec9_tokens_signed_before_the_library_change_still_work(monkeypatch) -> None:
+    monkeypatch.setattr(security.settings, "jwt_secret_key", "k" * 32)
+    # Issued by python-jose 3.5.0: {"sub": "u1", "email": "a@x.test", "role": "user", "iat": 1, "exp": 4102444800}
+    issued_by_jose = ".".join([  # in parts, so the secret scan does not take it for a live token
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        "eyJzdWIiOiJ1MSIsImVtYWlsIjoiYUB4LnRlc3QiLCJyb2xlIjoidXNlciIsImlhdCI6MSwiZXhwIjo0MTAyNDQ0ODAwfQ",
+        "nnNxK9twJZOvL8tEH8T5OFAaLhPei0ugG3L3_4vpfmw",
+    ])
+    assert security.decode_access_token(issued_by_jose) == {"id": "u1", "email": "a@x.test", "role": "user"}
+
+
+def test_sec9_unsigned_expired_and_foreign_tokens_are_refused(monkeypatch) -> None:
+    key = "k" * 32
+    monkeypatch.setattr(security.settings, "jwt_secret_key", key)
+    good = {"sub": "u1", "email": "a@x.test", "exp": 4102444800}
+    assert security.decode_access_token(security.jwt.encode(good, key, algorithm="HS256"))
+    for bad in (
+        security.jwt.encode(good, None, algorithm="none"),
+        security.jwt.encode({**good, "exp": 1}, key, algorithm="HS256"),
+        security.jwt.encode(good, "x" * 32, algorithm="HS256"),
+        security.jwt.encode(good, key * 2, algorithm="HS512"),
+        "not-a-token",
+    ):
+        assert security.decode_access_token(bad) is None

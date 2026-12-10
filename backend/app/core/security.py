@@ -14,8 +14,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated
 
+import jwt
 from fastapi import Depends, Header, HTTPException
-from jose import JWTError, jwt
 
 from app.core.config import settings
 
@@ -105,7 +105,7 @@ def decode_access_token(token: str) -> dict[str, str] | None:
         if store_module.store.is_session_revoked(_session_id(payload)):
             return None
         return {"id": user_id, "email": str(email), "role": str(payload.get("role", "user"))}
-    except JWTError:
+    except jwt.PyJWTError:
         return None
 
 
@@ -137,7 +137,7 @@ def decode_stream_ticket(ticket: str) -> str | None:
     """Owner ID from a valid stream ticket; None for anything else, login tokens included."""
     try:
         payload = jwt.decode(ticket, _get_jwt_secret(), algorithms=[ALGORITHM])
-    except JWTError:
+    except jwt.PyJWTError:
         return None
     owner = payload.get("owner")
     if payload.get("scope") != _STREAM_SCOPE or not isinstance(owner, str) or not owner:
