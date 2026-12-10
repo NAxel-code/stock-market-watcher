@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
-  title: 'StockPulse — Real-Time Equity & Quant Intelligence Terminal',
+  title: 'TetraHedge — Real-Time Equity & Quant Intelligence Terminal',
   description: 'Stock watcher for US, Singapore (SGX) and Indonesian (IDX) equities: per-market news, screener, calendar, macro and portfolio analytics.',
   icons: {
     icon: [

@@ -37,6 +37,7 @@ export const API_URL =
     ? ''
     : 'http://localhost:8000'
 
+// Storage keys keep the pre-rebrand name (P11): renaming one would sign people out or drop their saved data.
 export const AUTH_TOKEN_KEY = 'stockpulse_auth_token'
 export const WORKSPACE_ID_KEY = 'stockpulse_workspace_id'
 

@@ -25,7 +25,7 @@ describe('TutorialModal component', () => {
 
   it('renders title and first step when isOpen is true', () => {
     render(<TutorialModal isOpen={true} onClose={vi.fn()} />)
-    expect(screen.getByText(/StockPulse Platform Guide/i)).toBeInTheDocument()
+    expect(screen.getByText(/TetraHedge Platform Guide/i)).toBeInTheDocument()
     expect(screen.getByText(/Instant ticker lookup/i)).toBeInTheDocument()
   })
 

@@ -38,7 +38,7 @@ _news_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=32, ttl=300)
 _calendar_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=8, ttl=1800)
 _models_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=16, ttl=600)
 
-_HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; StockPulse/1.0)"}
+_HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TetraHedge/1.0)"}
 
 
 def _fetch_us_treasury_curve() -> dict[str, Any]:

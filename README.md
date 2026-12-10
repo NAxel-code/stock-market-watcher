@@ -1,4 +1,4 @@
-# 📈 StockPulse — Real-Time Equity & Quant Intelligence Terminal
+# 📈 TetraHedge — Real-Time Equity & Quant Intelligence Terminal
 
 <div align="center">
 
@@ -6,7 +6,7 @@
 
 </div>
 
-> **StockPulse** is a real-time equity market watcher and quantitative intelligence suite covering United States (US), Singapore (SGX), and Indonesian (IDX / BEI) equities. Built with an Awwwards-inspired minimalist *Obsidian Vault* design system, serverless-ready architecture (*100% free tier*), TradingView-grade Lightweight Charts with a 1-click Technical Indicator Tray, Stan Weinstein 4-Stage Technical Desk analytics with 2-Year Walk-Forward Backtesting, multi-currency Stock vs. FX attribution, and zero-API-key live feeds across Macro, News, Earnings Calendar, Quant Models, and Global Market Heatmaps.
+> **TetraHedge** is a real-time equity market watcher and quantitative intelligence suite covering United States (US), Singapore (SGX), and Indonesian (IDX / BEI) equities. Built with an Awwwards-inspired minimalist *Obsidian Vault* design system, serverless-ready architecture (*100% free tier*), TradingView-grade Lightweight Charts with a 1-click Technical Indicator Tray, Stan Weinstein 4-Stage Technical Desk analytics with 2-Year Walk-Forward Backtesting, multi-currency Stock vs. FX attribution, and zero-API-key live feeds across Macro, News, Earnings Calendar, Quant Models, and Global Market Heatmaps.
 
 ---
 
@@ -27,7 +27,7 @@
 
 ## 📸 Latest Terminal UI Showcase & Live Captures
 
-Below are fresh screenshot captures from the live StockPulse production deployment (`https://stock-market-watcher-lemon.vercel.app`):
+Below are fresh screenshot captures from the live TetraHedge production deployment (`https://stock-market-watcher-lemon.vercel.app`):
 
 ### 1. 🖥️ Quant Terminal Dashboard & Stock Detail (TradingView Canvas)
 | Terminal Dashboard (US, SGX & IDX) | Stock Detail & Technical Chart (`NVDA`) |
@@ -253,7 +253,7 @@ stock-market-watcher/
 │   │   ├── components/
 │   │   │   ├── features/      # PriceChart, AnalysisDeskTab, IdxLotCalculator, etc.
 │   │   │   ├── layout/        # Navbar, MarketStatusRibbon, ThemeToggle
-│   │   │   └── ui/            # StockPulseLogo, Button, Dialog, Badge, Skeleton
+│   │   │   └── ui/            # TetraHedgeLogo, Button, Dialog, Badge, Skeleton
 │   │   ├── hooks/             # TanStack Query custom hooks
 │   │   ├── lib/               # indicators, formatters, api client, utilities
 │   │   ├── stores/            # useUIStore

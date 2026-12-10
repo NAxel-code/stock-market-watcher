@@ -28,7 +28,7 @@ const COPY = {
   en: {
     userEyebrow: 'Account · watchlist, portfolio and alerts synced across devices',
     adminEyebrow: 'Restricted · admin accounts only',
-    userTitle: 'Sign in to StockPulse',
+    userTitle: 'Sign in to TetraHedge',
     adminTitle: 'Admin sign in',
     login: 'Sign in',
     register: 'Create account',
@@ -49,7 +49,7 @@ const COPY = {
   id: {
     userEyebrow: 'Akun · watchlist, portofolio, dan alert tersinkron di semua perangkat',
     adminEyebrow: 'Terbatas · khusus akun admin',
-    userTitle: 'Masuk ke StockPulse',
+    userTitle: 'Masuk ke TetraHedge',
     adminTitle: 'Masuk sebagai admin',
     login: 'Masuk',
     register: 'Daftar',

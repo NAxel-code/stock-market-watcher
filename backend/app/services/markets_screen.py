@@ -1,5 +1,5 @@
 """
-Markets Screen Service for StockPulse.
+Markets Screen Service for TetraHedge.
 Consolidates Multi-Asset Market Intelligence:
 - Global & Regional Indices (US, Singapore, Indonesia)
 - Core Global ETFs (VOO, QQQ, CSPX, VWRA, ES3, EIDO)

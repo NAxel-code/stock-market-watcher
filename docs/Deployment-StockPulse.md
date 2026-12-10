@@ -1,6 +1,6 @@
 # Deployment, secrets and rollback
 
-How StockPulse is built, checked and deployed (#41).
+How TetraHedge is built, checked and deployed (#41).
 
 ## Path to production
 
