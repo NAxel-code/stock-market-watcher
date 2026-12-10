@@ -6,10 +6,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from app.core.security import (
+    SHARED_OWNER_ID,
     create_access_token,
     get_authenticated_user,
     hash_password,
     is_admin_session,
+    resolve_owner_id,
     revoke_access_token,
     verify_admin_totp,
     verify_password,
@@ -55,6 +57,12 @@ def _reserve_attempt(request: Request, email: str) -> tuple[str, str | None]:
     return account_key, address_key
 
 
+def _import_guest_workspace(workspace_id: str | None, user_id: str) -> None:
+    """Bring a guest's private workspace into the account, never the shared default one (SEC6)."""
+    if workspace_id and resolve_owner_id(x_workspace_id=workspace_id) != SHARED_OWNER_ID:
+        store.migrate_workspace_to_user(workspace_id, user_id)
+
+
 @router.post("/register", response_model=AuthTokenResponse)
 def register(payload: AuthRegisterRequest) -> AuthTokenResponse:
     """Register a new cloud account and migrate any active guest workspace data."""
@@ -68,8 +76,7 @@ def register(payload: AuthRegisterRequest) -> AuthTokenResponse:
         password_hash=pwd_hash,
         display_name=payload.display_name,
     )
-    if payload.workspace_id:
-        store.migrate_workspace_to_user(payload.workspace_id, user["id"])
+    _import_guest_workspace(payload.workspace_id, user["id"])
 
     return _issue_token(user)
 
@@ -102,8 +109,7 @@ def login(payload: AuthLoginRequest, request: Request) -> AuthTokenResponse:
     if user.get("role") == "admin":
         raise HTTPException(status_code=403, detail="Admin accounts must use the admin sign-in")
     store.clear_sign_in_attempts(*attempt)
-    if payload.workspace_id:
-        store.migrate_workspace_to_user(payload.workspace_id, user["id"])
+    _import_guest_workspace(payload.workspace_id, user["id"])
     return _issue_token(user)
 
 

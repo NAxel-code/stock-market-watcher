@@ -173,3 +173,11 @@ def test_sec5_stored_alerts_and_holdings_are_bounded(client: TestClient) -> None
     assert client.put("/api/v1/portfolio/holdings", json=full, headers=owner).status_code == 200
     assert client.post("/api/v1/portfolio/holdings", json={**row, "id": "new"}, headers=owner).status_code == 409
     assert client.post("/api/v1/portfolio/holdings", json={**row, "id": "0"}, headers=owner).status_code == 200  # an edit
+
+
+# SEC6: signing in imports only a private guest workspace
+def test_sec6_sign_in_does_not_take_over_the_shared_workspace(client: TestClient, store) -> None:
+    store.create_alert(security.SHARED_OWNER_ID, "AAPL", 100.0, "ABOVE")
+    token = _register(client, workspace_id="default")
+    assert client.get("/api/v1/alerts", headers=_bearer(token)).json() == []
+    assert len(store.list_alerts(security.SHARED_OWNER_ID)) == 1
