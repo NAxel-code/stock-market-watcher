@@ -1,6 +1,12 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
+
+# SEC5: limits on what one caller can send or store. Each ticker costs a request to Yahoo, which blocks the
+# server's address (for every visitor) when one request asks for hundreds.
+MAX_HOLDINGS = 200
+MAX_ACTIVE_ALERTS = 100
+TickerText = Annotated[str, Field(max_length=20)]
 
 
 class StockQuoteResponse(BaseModel):
@@ -246,7 +252,7 @@ class RelativeStrengthMetrics(BaseModel):
 
 
 class WatchlistCorrelationRequest(BaseModel):
-    tickers: list[str] = Field(default_factory=list, description="List of ticker symbols to correlate (max 16)")
+    tickers: list[TickerText] = Field(default_factory=list, max_length=100, description="List of ticker symbols to correlate (max 16)")
     frequency: str = Field(default="auto", pattern="^(auto|daily|weekly)$", description="Return frequency: auto uses weekly when mixing market timezones")
 
 
@@ -350,20 +356,20 @@ SleeveKey = Literal["core", "conviction", "trend", "trading_lab", "dry_powder"]
 
 
 class PortfolioHoldingItem(BaseModel):
-    id: str
-    ticker: str
-    company_name: str
-    exchange: str  # 'US' | 'SGX' | 'IDX' | 'LSE'
-    asset_type: str = "EQUITY"
+    id: str = Field(max_length=64)
+    ticker: TickerText
+    company_name: str = Field(max_length=200)
+    exchange: str = Field(max_length=20)  # 'US' | 'SGX' | 'IDX' | 'LSE'
+    asset_type: str = Field(default="EQUITY", max_length=20)
     shares: float
     lot_size: int = 1
     cost_basis: float
-    currency: str  # 'USD' | 'SGD' | 'IDR' | 'GBP'
-    purchase_date: str | None = None
-    sector: str | None = None
-    country: str | None = None  # 'US', 'SG', 'ID', 'IE' (Ireland UCITS)
+    currency: str = Field(max_length=10)  # 'USD' | 'SGD' | 'IDR' | 'GBP'
+    purchase_date: str | None = Field(default=None, max_length=40)
+    sector: str | None = Field(default=None, max_length=80)
+    country: str | None = Field(default=None, max_length=40)  # 'US', 'SG', 'ID', 'IE' (Ireland UCITS)
     fees: float = 0.0
-    notes: str | None = None
+    notes: str | None = Field(default=None, max_length=1000)
     # P4: the Group-model sleeve this holding is placed in; None means by instrument type (stock -> conviction)
     sleeve: SleeveKey | None = None
 
@@ -451,8 +457,8 @@ class PortfolioAnalysisResponse(BaseModel):
 
 
 class PortfolioAnalyzeRequest(BaseModel):
-    base_currency: str = "USD"
-    holdings: list[PortfolioHoldingItem]
+    base_currency: str = Field(default="USD", max_length=10)
+    holdings: list[PortfolioHoldingItem] = Field(max_length=MAX_HOLDINGS)
     # B6: send the whole portfolio; the market only filters which holdings come back
     market: Literal["US", "SGX", "IDX"] | None = None
 
@@ -531,7 +537,7 @@ class AuthTokenResponse(BaseModel):
 
 
 class WatchlistSyncRequest(BaseModel):
-    tickers: list[str] = Field(default_factory=list, max_length=100)
+    tickers: list[TickerText] = Field(default_factory=list, max_length=100)
 
 
 class WatchlistStateResponse(BaseModel):
@@ -541,7 +547,7 @@ class WatchlistStateResponse(BaseModel):
 
 
 class PortfolioHoldingsReplaceRequest(BaseModel):
-    holdings: list[PortfolioHoldingItem] = Field(default_factory=list, max_length=200)
+    holdings: list[PortfolioHoldingItem] = Field(default_factory=list, max_length=MAX_HOLDINGS)
 
 
 

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from app.core.security import get_private_owner_id
 from app.db.store import store
 from app.models.schemas import (
+    MAX_HOLDINGS,
     PortfolioAnalysisResponse,
     PortfolioAnalyzeRequest,
     PortfolioHoldingItem,
@@ -42,6 +43,9 @@ def upsert_portfolio_holding(
     owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> PortfolioHoldingItem:
     """Create or update a portfolio holding in persistent storage."""
+    saved_ids = {h["id"] for h in store.list_portfolio_holdings(owner_id)}
+    if holding.id not in saved_ids and len(saved_ids) >= MAX_HOLDINGS:
+        raise HTTPException(status_code=409, detail=f"A portfolio holds at most {MAX_HOLDINGS} positions")
     saved = store.upsert_portfolio_holding(owner_id, holding.model_dump())
     return PortfolioHoldingItem(**saved)
 

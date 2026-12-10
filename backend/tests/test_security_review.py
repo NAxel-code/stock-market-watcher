@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.core import security
 from app.db.store import PersistenceStore
+from app.models.schemas import MAX_ACTIVE_ALERTS, MAX_HOLDINGS
 from app.services import security_master
 
 ADMIN_EMAIL = "admin@stockpulse.test"
@@ -143,3 +144,32 @@ def test_sec4_admin_sessions_are_short(client: TestClient) -> None:
 
     assert lifetime(security.create_access_token("a", "a@x.test", role="admin")) <= 12 * 3600
     assert lifetime(security.create_access_token("u", "u@x.test")) == 7 * 24 * 3600
+
+
+# SEC5: one public request cannot ask for unlimited work or storage
+def test_sec5_portfolio_analysis_is_bounded(client: TestClient, monkeypatch) -> None:
+    asked: list[int] = []
+    monkeypatch.setattr("app.services.portfolio_engine.analyze_portfolio", lambda holdings, **_: asked.append(len(holdings)))
+    row = {"company_name": "X", "exchange": "US", "shares": 1, "cost_basis": 1, "currency": "USD"}
+    holdings = [{**row, "id": str(i), "ticker": f"T{i}"} for i in range(1000)]
+    assert client.post("/api/v1/portfolio/analyze", json={"holdings": holdings}).status_code == 422 and not asked
+
+
+@pytest.mark.parametrize("field,value", [("notes", "x" * 5000), ("company_name", "x" * 5000), ("ticker", "T" * 500), ("id", "i" * 500)])
+def test_sec5_holding_text_is_bounded(client: TestClient, monkeypatch, field: str, value: str) -> None:
+    monkeypatch.setattr("app.services.portfolio_engine.analyze_portfolio", lambda **_: None)
+    row = {"id": "1", "ticker": "AAPL", "company_name": "Apple", "exchange": "US", "shares": 1, "cost_basis": 1, "currency": "USD"}
+    assert client.post("/api/v1/portfolio/analyze", json={"holdings": [{**row, field: value}]}).status_code == 422
+
+
+def test_sec5_stored_alerts_and_holdings_are_bounded(client: TestClient) -> None:
+    owner = {"X-Workspace-ID": "ws-sec5-bounds"}
+    alert = {"ticker": "AAPL", "target_price": 1000, "condition": "ABOVE"}
+    codes = [client.post("/api/v1/alerts", json=alert, headers=owner).status_code for _ in range(MAX_ACTIVE_ALERTS + 1)]
+    assert set(codes[:-1]) == {200} and codes[-1] == 409
+
+    row = {"ticker": "AAPL", "company_name": "Apple", "exchange": "US", "shares": 1, "cost_basis": 1, "currency": "USD"}
+    full = {"holdings": [{**row, "id": str(i)} for i in range(MAX_HOLDINGS)]}
+    assert client.put("/api/v1/portfolio/holdings", json=full, headers=owner).status_code == 200
+    assert client.post("/api/v1/portfolio/holdings", json={**row, "id": "new"}, headers=owner).status_code == 409
+    assert client.post("/api/v1/portfolio/holdings", json={**row, "id": "0"}, headers=owner).status_code == 200  # an edit

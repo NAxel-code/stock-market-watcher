@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.security import get_private_owner_id
 from app.db.store import store
-from app.models.schemas import PriceAlertCreate, PriceAlertResponse
+from app.models.schemas import MAX_ACTIVE_ALERTS, PriceAlertCreate, PriceAlertResponse
 from app.services.alert_worker import evaluate_pending_alerts
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
@@ -18,6 +18,8 @@ def create_alert(
     owner_id: Annotated[str, Depends(get_private_owner_id)],
 ) -> PriceAlertResponse:
     """Create a persistent price alert threshold scoped to the user or workspace."""
+    if len(store.list_alerts(owner_id, include_triggered=False)) >= MAX_ACTIVE_ALERTS:
+        raise HTTPException(status_code=409, detail=f"At most {MAX_ACTIVE_ALERTS} active alerts; delete one first")
     alert = store.create_alert(
         owner_id=owner_id,
         ticker=payload.ticker,
