@@ -3,13 +3,14 @@
 import os
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from app.core.security import (
     create_access_token,
     get_authenticated_user,
     hash_password,
     is_admin_session,
+    revoke_access_token,
     verify_admin_totp,
     verify_password,
 )
@@ -116,6 +117,16 @@ def admin_login(payload: AdminLoginRequest, request: Request) -> AuthTokenRespon
     verify_admin_totp(payload.otp)
     store.clear_sign_in_attempts(*attempt)
     return _issue_token(user)
+
+
+@router.post("/logout")
+def logout(
+    _claims: Annotated[dict[str, str], Depends(get_authenticated_user)],
+    authorization: Annotated[str, Header()],
+) -> dict:
+    """End this session on the server, so a copy of its token stops working (SEC4)."""
+    revoke_access_token(authorization[7:].strip())
+    return {"status": "signed_out"}
 
 
 @router.get("/me", response_model=AuthUserProfile)

@@ -124,3 +124,22 @@ def test_sec3_one_code_gives_one_session_when_two_requests_race(monkeypatch) -> 
     for t in threads:
         t.join()
     assert sorted(results) == ["in", "refused"]
+
+
+# SEC4: signing out ends the session on the server
+def test_sec4_a_signed_out_token_stops_working(client: TestClient) -> None:
+    token, other = _register(client), None
+    other = client.post("/api/v1/auth/login", json=USER).json()["access_token"]
+    assert client.post("/api/v1/auth/logout", headers=_bearer(token)).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=_bearer(token)).status_code == 401
+    assert client.get("/api/v1/watchlist", headers=_bearer(token)).status_code == 401
+    assert client.get("/api/v1/auth/me", headers=_bearer(other)).status_code == 200  # the other device stays in
+
+
+def test_sec4_admin_sessions_are_short(client: TestClient) -> None:
+    def lifetime(token: str) -> int:
+        claims = security.jwt.decode(token, security._get_jwt_secret(), algorithms=["HS256"])
+        return claims["exp"] - claims["iat"]
+
+    assert lifetime(security.create_access_token("a", "a@x.test", role="admin")) <= 12 * 3600
+    assert lifetime(security.create_access_token("u", "u@x.test")) == 7 * 24 * 3600

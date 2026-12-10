@@ -114,6 +114,11 @@ class PersistenceStore:
                     at REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_sign_in_attempts ON sign_in_attempts(key, at);
+
+                CREATE TABLE IF NOT EXISTS revoked_sessions (
+                    id TEXT PRIMARY KEY,
+                    expires_at INTEGER NOT NULL
+                );
                 """
             )
             user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
@@ -216,6 +221,19 @@ class PersistenceStore:
                     (address_key,),
                 )
             conn.commit()
+
+    def revoke_session(self, session_id: str, expires_at: int) -> None:
+        """SEC4: remember a signed-out session until its token would have expired anyway."""
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM revoked_sessions WHERE expires_at <= ?", (int(time.time()),))
+            conn.execute(
+                "INSERT OR IGNORE INTO revoked_sessions (id, expires_at) VALUES (?, ?)", (session_id, expires_at)
+            )
+            conn.commit()
+
+    def is_session_revoked(self, session_id: str) -> bool:
+        with self._lock, self._connect() as conn:
+            return conn.execute("SELECT 1 FROM revoked_sessions WHERE id = ?", (session_id,)).fetchone() is not None
 
     def migrate_workspace_to_user(self, workspace_id: str | None, user_id: str) -> None:
         """Merge guest workspace data (watchlist, holdings, alerts, paper account) into authenticated user account."""

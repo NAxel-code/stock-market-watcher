@@ -10,6 +10,7 @@ import secrets
 import struct
 import threading
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated
 
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
+ADMIN_TOKEN_EXPIRE_MINUTES = 60 * 12  # SEC4: one working day
 STREAM_TICKET_TTL_SECONDS = 300
 _STREAM_SCOPE = "stream"
 _EPHEMERAL_DEV_SECRET: str | None = None
@@ -71,18 +73,27 @@ def verify_password(password: str, stored_hash: str) -> bool:
 def create_access_token(user_id: str, email: str, role: str = "user") -> str:
     """Create a signed JWT access token scoped to user_id."""
     now = datetime.now(UTC)
+    minutes = ADMIN_TOKEN_EXPIRE_MINUTES if role == "admin" else ACCESS_TOKEN_EXPIRE_MINUTES
     payload = {
         "sub": user_id,
         "email": email,
         "role": role,
+        "jti": uuid.uuid4().hex,
         "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp()),
+        "exp": int((now + timedelta(minutes=minutes)).timestamp()),
     }
     return jwt.encode(payload, _get_jwt_secret(), algorithm=ALGORITHM)
 
 
+def _session_id(payload: dict) -> str:
+    """The token's own ID; tokens issued before SEC4 have none and are named by user and issue time."""
+    return str(payload.get("jti") or f"{payload.get('sub')}:{payload.get('iat')}")
+
+
 def decode_access_token(token: str) -> dict[str, str] | None:
-    """Validate and decode a Bearer JWT access token."""
+    """Validate and decode a Bearer JWT access token. A signed-out session is refused (SEC4)."""
+    from app.db import store as store_module
+
     try:
         payload = jwt.decode(token, _get_jwt_secret(), algorithms=[ALGORITHM])
         if payload.get("scope") == _STREAM_SCOPE:
@@ -91,9 +102,19 @@ def decode_access_token(token: str) -> dict[str, str] | None:
         email = payload.get("email", "")
         if not isinstance(user_id, str) or not user_id:
             return None
+        if store_module.store.is_session_revoked(_session_id(payload)):
+            return None
         return {"id": user_id, "email": str(email), "role": str(payload.get("role", "user"))}
     except JWTError:
         return None
+
+
+def revoke_access_token(token: str) -> None:
+    """End the session behind a valid access token (SEC4)."""
+    from app.db import store as store_module
+
+    payload = jwt.decode(token, _get_jwt_secret(), algorithms=[ALGORITHM])
+    store_module.store.revoke_session(_session_id(payload), int(payload["exp"]))
 
 
 def create_stream_ticket(owner_id: str) -> str:
