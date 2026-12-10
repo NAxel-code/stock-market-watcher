@@ -1,4 +1,4 @@
-# 📈 StockPulse — Real-Time Equity & Quant Intelligence Terminal
+# 📈 TetraHedge — Real-Time Equity & Quant Intelligence Terminal
 
 <div align="center">
 
@@ -6,7 +6,7 @@
 
 </div>
 
-> **StockPulse** adalah pemantau pasar modal dan analitik kuantitatif real-time untuk bursa Amerika Serikat (US), Singapura (SGX), dan Indonesia (IDX / BEI). Dibangun dengan sistem desain minimalis *Obsidian Vault* berstandar Awwwards, arsitektur serverless gratis (*100% free tier*), charting TradingView Lightweight Charts dengan *1-Click Technical Indicator Tray*, analitik *Stan Weinstein 4-Stage Technical Desk* + *2-Year Walk-Forward Backtester*, pemisahan atribusi portofolio *Stock vs. FX*, serta umpan data live tanpa API key di halaman **Macro**, **News**, **Calendar**, **Models**, dan **Heatmap**.
+> **TetraHedge** adalah pemantau pasar modal dan analitik kuantitatif real-time untuk bursa Amerika Serikat (US), Singapura (SGX), dan Indonesia (IDX / BEI). Dibangun dengan sistem desain minimalis *Obsidian Vault* berstandar Awwwards, arsitektur serverless gratis (*100% free tier*), charting TradingView Lightweight Charts dengan *1-Click Technical Indicator Tray*, analitik *Stan Weinstein 4-Stage Technical Desk* + *2-Year Walk-Forward Backtester*, pemisahan atribusi portofolio *Stock vs. FX*, serta umpan data live tanpa API key di halaman **Macro**, **News**, **Calendar**, **Models**, dan **Heatmap**.
 
 ---
 
@@ -27,7 +27,7 @@
 
 ## 📸 Bukti Tampilan Terbaru & Fitur Unggulan
 
-Berikut adalah bukti tangkapan layar langsung (*live screenshot captures*) dari antarmuka StockPulse terbaru:
+Berikut adalah bukti tangkapan layar langsung (*live screenshot captures*) dari antarmuka TetraHedge terbaru:
 
 ### 1. 🕯️ Technical Indicator Tray & Garis Proyeksi Harga (TradingView Canvas)
 Charting interaktif dengan **Indicator Tray** 1-klik (**EMA 9**, **EMA 21**, **SMA 20**, **EMA 50**, **EMA 200**, **Bollinger Bands**, **VWAP**, **Volume**), mode kanvas bioskop (*theater mode*), serta garis harga horizontal dinamis untuk order simulasi aktif (**Entry**, **Take Profit**, **Stop Loss**).
@@ -275,7 +275,7 @@ stock-market-watcher/
 │   │   ├── components/
 │   │   │   ├── features/      # PriceChart, PaperTradingDesk, AnalysisDeskTab, IdxLotCalculator, dll.
 │   │   │   ├── layout/        # Navbar, MarketStatusRibbon, ThemeToggle
-│   │   │   └── ui/            # StockPulseLogo, Button, Dialog, Badge, Skeleton
+│   │   │   └── ui/            # TetraHedgeLogo, Button, Dialog, Badge, Skeleton
 │   │   ├── hooks/             # Custom hook TanStack Query
 │   │   ├── lib/               # indicators, formatters, api client, utilities
 │   │   ├── stores/            # usePaperTradingStore, useUIStore

@@ -1,4 +1,4 @@
-"""StockPulse FastAPI Application entry point with real-time SSE/WS streaming and 24/7 worker lifespan."""
+"""TetraHedge FastAPI Application entry point with real-time SSE/WS streaming and 24/7 worker lifespan."""
 
 import asyncio
 import logging
@@ -35,7 +35,7 @@ from app.services.stream_hub import quote_broadcaster_loop
 # Initialize structured JSON logging for Cloud Logging
 setup_structured_logging()
 logger = logging.getLogger("stockpulse")
-logger.info("Initializing StockPulse FastAPI Application")
+logger.info("Initializing TetraHedge FastAPI Application")
 
 
 @asynccontextmanager
@@ -64,7 +64,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="StockPulse API",
+    title="TetraHedge API",
     version="1.2.0",
     description="Real-time stock market watcher backend with live streaming, persistent multi-device storage, and 24/7 alert evaluation.",
     lifespan=lifespan,
@@ -97,4 +97,4 @@ app.include_router(fx.router, prefix="/api/v1")
 @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
 def health_check() -> HealthResponse:
     """Health check endpoint for Cloud Run, Vercel, and UptimeRobot."""
-    return HealthResponse(status="ok", service="StockPulse API")
+    return HealthResponse(status="ok", service="TetraHedge API")

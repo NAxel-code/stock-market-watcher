@@ -1,6 +1,6 @@
-# StockPulse Frontend
+# TetraHedge Frontend
 
-Next.js 14 App Router frontend for StockPulse (Real-Time Stock Market Watcher).
+Next.js 14 App Router frontend for TetraHedge (Real-Time Stock Market Watcher).
 
 For full project architecture, environment setup, and deployment guides, please see the [Root README](../README.md).
 

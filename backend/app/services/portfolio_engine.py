@@ -1,5 +1,5 @@
 """
-Portfolio Watcher Analytics Engine for StockPulse.
+Portfolio Watcher Analytics Engine for TetraHedge.
 Clean multi-asset holdings tracker:
 - Base currency USD (switchable to SGD / IDR).
 - Pure Stock Move vs FX Move split with trading fees isolated separately.

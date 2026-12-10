@@ -240,7 +240,7 @@ export function TutorialModal({ isOpen, onClose, onStartSpotlightTour }: Tutoria
               </span>
               <div>
                 <h2 id="tutorial-dialog-title" className="text-base font-bold text-zinc-100 leading-tight">
-                  StockPulse Platform Guide
+                  TetraHedge Platform Guide
                 </h2>
                 <p className="text-xs text-zinc-400">Master US & IDX stock market watcher features in 4 steps</p>
               </div>
@@ -460,7 +460,7 @@ export function TutorialModal({ isOpen, onClose, onStartSpotlightTour }: Tutoria
                 className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-500 transition shadow-xs"
               >
                 <Check className="h-4 w-4" />
-                <span>Explore StockPulse</span>
+                <span>Explore TetraHedge</span>
               </button>
             )}
           </div>

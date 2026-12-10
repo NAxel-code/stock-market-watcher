@@ -4,7 +4,7 @@ interface LogoProps extends React.SVGProps<SVGSVGElement> {
   size?: number
 }
 
-export function StockPulseLogo({ size = 24, className, ...props }: LogoProps) {
+export function TetraHedgeLogo({ size = 24, className, ...props }: LogoProps) {
   return (
     <svg
       width={size}

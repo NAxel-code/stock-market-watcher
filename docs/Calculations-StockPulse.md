@@ -1,6 +1,6 @@
-# StockPulse — Complete Mathematical & Quantitative Calculations Reference
+# TetraHedge — Complete Mathematical & Quantitative Calculations Reference
 
-This document provides the complete, implementation-accurate reference for every mathematical formula, quantitative model, trading rule, and financial calculation across the StockPulse backend (`backend/app/services/`) and frontend (`frontend/src/`).
+This document provides the complete, implementation-accurate reference for every mathematical formula, quantitative model, trading rule, and financial calculation across the TetraHedge backend (`backend/app/services/`) and frontend (`frontend/src/`).
 
 ---
 

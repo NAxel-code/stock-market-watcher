@@ -1,9 +1,9 @@
-# 🤖 StockPulse AI Agent Instructions (AGENTS.md)
+# 🤖 TetraHedge AI Agent Instructions (AGENTS.md)
 
-Welcome, AI Coding Agents (Antigravity, Cursor, Claude Code, etc.)! This file outlines the conventions, rules, and architectures you must follow when contributing to **StockPulse**.
+Welcome, AI Coding Agents (Antigravity, Cursor, Claude Code, etc.)! This file outlines the conventions, rules, and architectures you must follow when contributing to **TetraHedge**.
 
 ## 📌 Project Context
-- **Project Name:** StockPulse
+- **Project Name:** TetraHedge
 - **Type:** Serverless Real-Time Stock Market Watcher
 - **Stack:** 
   - **Frontend:** Next.js (App Router), Tailwind CSS, React Query, shadcn/ui, Magic UI

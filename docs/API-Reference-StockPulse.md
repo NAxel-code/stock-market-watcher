@@ -1,6 +1,6 @@
-# StockPulse — External & Internal API Reference
+# TetraHedge — External & Internal API Reference
 
-This document lists every external data source and internal backend API endpoint actively used by **StockPulse** under the pure Stock Watcher architecture (zero paid API keys required).
+This document lists every external data source and internal backend API endpoint actively used by **TetraHedge** under the pure Stock Watcher architecture (zero paid API keys required).
 
 ---
 
@@ -20,7 +20,7 @@ All upstream data feeds are fetched and cached server-side by the FastAPI backen
 
 ---
 
-## 2. Internal StockPulse Backend API (`/api/v1/*`)
+## 2. Internal TetraHedge Backend API (`/api/v1/*`)
 
 Defined across [`backend/app/api/v1/`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/api/v1) and mounted in [`main.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/main.py).
 

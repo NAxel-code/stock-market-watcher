@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { BarChart2, Briefcase, List, Search, TrendingUp } from 'lucide-react'
-import { StockPulseLogo } from '@/components/ui/StockPulseLogo'
+import { TetraHedgeLogo } from '@/components/ui/TetraHedgeLogo'
 import { SearchCommand } from '@/components/features/SearchCommand'
 import { SessionDot } from '@/components/features/SessionBar'
 import { TutorialModal } from '@/components/features/TutorialModal'
@@ -34,8 +34,8 @@ export function Navbar() {
       <div className="border-b border-[#18181b]">
         <div className="container mx-auto flex h-14 max-w-7xl items-center gap-3 px-3 sm:px-4">
           <Link href={layerHref(navLayer)} className="group flex shrink-0 items-center gap-2">
-            <StockPulseLogo size={22} className="transition-transform group-hover:scale-105" />
-            <span className="hidden text-[15px] font-semibold tracking-tight text-[#f4f4f5] sm:inline">StockPulse</span>
+            <TetraHedgeLogo size={22} className="transition-transform group-hover:scale-105" />
+            <span className="hidden text-[15px] font-semibold tracking-tight text-[#f4f4f5] sm:inline">TetraHedge</span>
           </Link>
 
           <div id="tour-search-command" className="min-w-0 flex-1 sm:max-w-xs">
