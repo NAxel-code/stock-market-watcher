@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import struct
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated
@@ -90,7 +91,7 @@ def decode_access_token(token: str) -> dict[str, str] | None:
         email = payload.get("email", "")
         if not isinstance(user_id, str) or not user_id:
             return None
-        return {"id": user_id, "email": str(email)}
+        return {"id": user_id, "email": str(email), "role": str(payload.get("role", "user"))}
     except JWTError:
         return None
 
@@ -172,6 +173,7 @@ def get_authenticated_user(
 ADMIN_MIN_PASSWORD_LENGTH = 12
 TOTP_STEP_SECONDS = 30
 _last_admin_totp_step = -1
+_totp_lock = threading.Lock()
 
 
 def totp_code(secret_b32: str, at: float | None = None) -> str:
@@ -195,21 +197,27 @@ def verify_admin_totp(code: str) -> None:
     if not secret:
         raise HTTPException(status_code=503, detail="Two-factor login is not set up on this server")
     now_step = int(time.time() // TOTP_STEP_SECONDS)
-    for step in (now_step - 1, now_step, now_step + 1):
-        if step > _last_admin_totp_step and hmac.compare_digest(_hotp(secret, step), code):
-            _last_admin_totp_step = step
-            return
+    with _totp_lock:  # SEC3: check and mark as one step, or two simultaneous requests both use the code
+        for step in (now_step - 1, now_step, now_step + 1):
+            if step > _last_admin_totp_step and hmac.compare_digest(_hotp(secret, step), code):
+                _last_admin_totp_step = step
+                return
     raise HTTPException(status_code=401, detail="Invalid two-factor code")
+
+
+def is_admin_session(claims: dict[str, str], user: dict | None) -> bool:
+    """SEC3: the account is admin now, and this session came from the admin sign-in. A session opened before
+    the account was promoted never passed the second factor, so it stays a user session."""
+    return bool(user) and user.get("role") == "admin" and claims.get("role") == "admin"
 
 
 def require_admin(
     claims: Annotated[dict[str, str], Depends(get_authenticated_user)],
 ) -> dict[str, str]:
-    """FastAPI dependency allowing only accounts whose current DB role is admin."""
+    """FastAPI dependency allowing only admin sessions of accounts whose current DB role is admin."""
     from app.db import store as store_module
 
-    user = store_module.store.get_user_by_id(claims["id"])
-    if not user or user.get("role") != "admin":
+    if not is_admin_session(claims, store_module.store.get_user_by_id(claims["id"])):
         raise HTTPException(status_code=403, detail="Admin access required")
     return claims
 

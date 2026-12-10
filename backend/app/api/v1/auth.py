@@ -9,6 +9,7 @@ from app.core.security import (
     create_access_token,
     get_authenticated_user,
     hash_password,
+    is_admin_session,
     verify_admin_totp,
     verify_password,
 )
@@ -123,4 +124,4 @@ def get_me(claims: Annotated[dict[str, str], Depends(get_authenticated_user)]) -
     user = store.get_user_by_id(claims["id"])
     if not user:
         raise HTTPException(status_code=404, detail="User account not found")
-    return AuthUserProfile(**user)
+    return AuthUserProfile(**{**user, "role": "admin" if is_admin_session(claims, user) else "user"})

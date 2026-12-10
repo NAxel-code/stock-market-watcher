@@ -1,5 +1,7 @@
 """Stage 5 security review: each test is the reproduction of one confirmed fault (SEC1-SEC6)."""
 
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -84,3 +86,41 @@ def test_sec2_public_cannot_trigger_a_collection(client: TestClient, monkeypatch
     ran: list[int] = []
     monkeypatch.setattr("app.services.data_collector.run_collection_cycle", lambda: ran.append(1) or {})
     assert client.post("/api/v1/market/collect").status_code == 401 and not ran
+
+
+# SEC3: admin rights need a session that passed the admin sign-in
+def test_sec3_a_user_session_does_not_become_admin_when_the_account_is_promoted(client: TestClient, store) -> None:
+    token = _register(client, email=ADMIN_EMAIL)  # someone takes the address before ADMIN_EMAIL is configured
+    store.ensure_admin(ADMIN_EMAIL, security.hash_password(ADMIN_PASSWORD))
+    assert client.get("/api/v1/market/models", headers=_bearer(token)).status_code == 403
+    assert client.get("/api/v1/auth/me", headers=_bearer(token)).json().get("role") != "admin"
+
+
+def test_sec3_one_code_gives_one_session_when_two_requests_race(monkeypatch) -> None:
+    code, real, results = security.totp_code(TOTP_SECRET), security._hotp, []
+    gate = threading.Barrier(2, timeout=1)
+
+    def slow(secret: str, step: int) -> str:
+        value = real(secret, step)
+        if value == code:
+            try:
+                gate.wait()  # both requests hold a matching code at the same moment
+            except threading.BrokenBarrierError:
+                pass
+        return value
+
+    monkeypatch.setattr(security, "_hotp", slow)
+
+    def attempt() -> None:
+        try:
+            security.verify_admin_totp(code)
+            results.append("in")
+        except security.HTTPException:
+            results.append("refused")
+
+    threads = [threading.Thread(target=attempt) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["in", "refused"]
