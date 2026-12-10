@@ -1,7 +1,7 @@
-name: Smoke test
+name: Production smoke test
 
-# Runs the six-ticker smoke test (rebuild plan, working rule 4) against every
-# successful Vercel deployment: PR previews act as staging, then production.
+# Runs the six-ticker smoke test (rebuild plan, working rule 4) against every successful production
+# deployment. Pull requests run it on the GitHub runner instead (job `smoke` in test-and-build.yml, CPU4).
 on:
   deployment_status:
 
@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  smoke:
-    if: github.event.deployment_status.state == 'success'
+  production-smoke:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -52,8 +52,8 @@ jobs:
   # CI #41 phase 2: a production smoke failure opens (or comments on) one tracking issue.
   # Roll back with Vercel Instant Rollback; see docs/Deployment-StockPulse.md.
   report-production-failure:
-    needs: smoke
-    if: failure() && github.event.deployment.environment == 'Production'
+    needs: production-smoke
+    if: failure()
     runs-on: ubuntu-latest
     permissions:
       issues: write
