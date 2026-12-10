@@ -20,6 +20,7 @@ import yfinance as yf
 from cachetools import TTLCache
 
 from app.core.config import settings
+from app.core.tls import shared_tls_context
 from app.services import registry
 from app.services.intelligence import _parse_rss_feed
 
@@ -161,7 +162,7 @@ def _cik_for(ticker: str) -> str | None:
     if inst is not None and inst.cik:
         return inst.cik
     if "map" not in _cik_cache:
-        resp = httpx.get("https://www.sec.gov/files/company_tickers.json", headers=_sec_headers(), timeout=6.0)
+        resp = httpx.get("https://www.sec.gov/files/company_tickers.json", headers=_sec_headers(), timeout=6.0, verify=shared_tls_context())
         resp.raise_for_status()
         _cik_cache["map"] = {row["ticker"].upper(): f"{int(row['cik_str']):010d}" for row in resp.json().values()}
     return _cik_cache["map"].get(ticker)
@@ -183,7 +184,7 @@ def filings(ticker: str) -> dict:
         cik = _cik_for(t)
         if cik is None:
             return _answer(t, "not_connected", source, [], f"{t} has no CIK in SEC's ticker list")
-        resp = httpx.get(f"https://data.sec.gov/submissions/CIK{cik}.json", headers=_sec_headers(), timeout=6.0)
+        resp = httpx.get(f"https://data.sec.gov/submissions/CIK{cik}.json", headers=_sec_headers(), timeout=6.0, verify=shared_tls_context())
         if resp.status_code != 200:
             return _answer(t, "not_connected", source, [], f"EDGAR answered HTTP {resp.status_code}")
         recent = resp.json()["filings"]["recent"]

@@ -25,6 +25,7 @@ import httpx
 import yfinance as yf
 from cachetools import TTLCache
 
+from app.core.tls import shared_tls_context
 from app.services import fx, macro_calendar
 from app.services.fx import FXUnavailable
 from app.services.market_universe import MarketParam, markets_for, tickers_for
@@ -52,7 +53,7 @@ def _fetch_us_treasury_curve() -> dict[str, Any]:
     tenor_labels = ["1M", "3M", "6M", "1Y", "2Y", "5Y", "10Y", "30Y"]
 
     try:
-        with httpx.Client(timeout=8.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
+        with httpx.Client(verify=shared_tls_context(), timeout=8.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
             resp = client.get(url)
             if resp.status_code == 200 and "10 Yr" in resp.text:
                 rows = list(csv.DictReader(io.StringIO(resp.text)))
@@ -132,7 +133,7 @@ def _fetch_mas_sora_live() -> dict[str, Any]:
     url = "https://eservices.mas.gov.sg/api/action/datastore/search.json?resource_id=9a0bf149-308c-4bd2-832d-76c8e6cb47ed&limit=5&sort=end_of_day%20desc"
     reason = "MAS open API returned no SORA records"
     try:
-        with httpx.Client(timeout=1.0, headers=_HTTP_HEADERS) as client:
+        with httpx.Client(verify=shared_tls_context(), timeout=1.0, headers=_HTTP_HEADERS) as client:
             resp = client.get(url)
             if resp.status_code != 200:
                 reason = f"MAS open API answered HTTP {resp.status_code}"
@@ -167,7 +168,7 @@ _BI_ROW = re.compile(r"<tbody>.*?<td[^>]*>\s*(\d{1,2}) (\w+) (\d{4})\s*</td>\s*<
 def _fetch_bi_rate() -> dict[str, Any]:
     """BI-Rate from the latest row of Bank Indonesia's own BI-Rate table (D3); the hand-entered rate if unreadable."""
     try:
-        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+        with httpx.Client(verify=shared_tls_context(), timeout=6.0, headers=_HTTP_HEADERS) as client:
             resp = client.get(BI_RATE_URL)
         m = _BI_ROW.search(resp.text) if resp.status_code == 200 else None
         if m:
@@ -188,7 +189,7 @@ def _fetch_world_bank_cpi() -> list[dict[str, Any]]:
     labels = {"USA": "US CPI (Annual)", "SGP": "Singapore CPI (Annual)", "IDN": "Indonesia CPI (Annual)", "JPN": "Japan CPI (Annual)"}
     results: dict[str, dict[str, Any]] = {}
     try:
-        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+        with httpx.Client(verify=shared_tls_context(), timeout=6.0, headers=_HTTP_HEADERS) as client:
             resp = client.get(url)
             if resp.status_code == 200:
                 payload = resp.json()
@@ -269,7 +270,7 @@ def _fetch_fed_target_upper() -> dict[str, Any] | None:
     """Upper bound of the Fed funds target range, published with the NY Fed's daily EFFR."""
     url = "https://markets.newyorkfed.org/api/rates/unsecured/effr/last/1.json"
     try:
-        with httpx.Client(timeout=6.0, headers=_HTTP_HEADERS) as client:
+        with httpx.Client(verify=shared_tls_context(), timeout=6.0, headers=_HTTP_HEADERS) as client:
             resp = client.get(url)
             if resp.status_code == 200:
                 rows = resp.json().get("refRates") or []
@@ -391,7 +392,7 @@ def _parse_rss_feed(url: str, default_source: str, default_tag: str, market: str
     """Parse an RSS 2.0 XML feed into normalized headline items. A feed that does not answer raises, so the
     caller can name it instead of quietly leaving its headlines out."""
     items: list[dict[str, Any]] = []
-    with httpx.Client(timeout=6.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
+    with httpx.Client(verify=shared_tls_context(), timeout=6.0, follow_redirects=True, headers=_HTTP_HEADERS) as client:
         resp = client.get(url)
     if resp.status_code != 200:
         raise RuntimeError(f"HTTP {resp.status_code}")

@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from app.core.tls import shared_tls_context
 from app.services.providers.base import BaseMarketDataProvider
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ class FinnhubProvider(BaseMarketDataProvider):
             return None
 
         try:
-            with httpx.Client(timeout=4.0) as client:
+            with httpx.Client(verify=shared_tls_context(), timeout=4.0) as client:
                 res = client.get(
                     f"{self.BASE_URL}/quote",
                     params={"symbol": clean_ticker, "token": self.api_key},
