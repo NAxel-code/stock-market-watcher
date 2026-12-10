@@ -34,12 +34,15 @@ def _fresh_fx_snapshot():
 
 @pytest.fixture(autouse=True)
 def _fresh_source_caches():
-    """MAS answers and unknown-ticker marks are cached for minutes (B9); tests must not see each other's."""
-    from app.services import intelligence
+    """MAS answers and unknown-ticker marks are cached for minutes (B9); tests must not see each other's.
+    Nor the universe rows market_layers keeps for 5 minutes (CPU3)."""
+    from app.services import intelligence, market_layers
     from app.services import yahoo_finance as yf_service
 
     intelligence._mas_cache.clear()
     yf_service._not_found_cache.clear()
+    market_layers._rows_cache.clear()
     yield
     intelligence._mas_cache.clear()
     yf_service._not_found_cache.clear()
+    market_layers._rows_cache.clear()

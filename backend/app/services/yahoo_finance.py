@@ -1,13 +1,15 @@
 """Yahoo Finance service with multi-level fallback, IDX mechanics, and circuit breaker."""
 
 import logging
+import re
+import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pandas as pd
 import yfinance as yf
-from cachetools import TTLCache
+from cachetools import TLRUCache, TTLCache
 
 from app.core.exceptions import ExternalAPIError, StockNotFoundError
 from app.models.schemas import (
@@ -35,8 +37,33 @@ from app.services.technical_desk import generate_technical_desk_report
 
 logger = logging.getLogger(__name__)
 
+QUOTE_TTL_S = 120
+CLOSED_QUOTE_TTL_S = 900  # the same 15 minutes the pages wait between refreshes when no market trades
+# Delayed prices and the closing auction arrive after the bell, so a market counts as closed only this long after it.
+_CLOSE_SETTLES = timedelta(minutes=30)
+_EXCHANGE_LISTED = re.compile(r"[A-Z]{1,5}(-[A-Z])?|.+\.(SI|JK|L)")
+
+
+def quote_lifetime_s(ticker: str, now: datetime | None = None) -> int:
+    """Seconds a quote may be served again. A closed market's price cannot change, so it is kept longer, but never
+    into the next session. Currencies, futures, crypto and exchanges we hold no calendar for always get the short one."""
+    from app.services import market_profiles
+
+    symbol = ticker.upper()
+    if registry.get(symbol) is None and not _EXCHANGE_LISTED.fullmatch(symbol):
+        return QUOTE_TTL_S
+    at = now or datetime.now(UTC)
+    market = _listing_market(symbol)
+    moments = (at - _CLOSE_SETTLES, at, at + timedelta(seconds=CLOSED_QUOTE_TTL_S))
+    return QUOTE_TTL_S if any(market_profiles.in_session(market, m) for m in moments) else CLOSED_QUOTE_TTL_S
+
+
+def _new_quote_cache(timer=time.monotonic) -> TLRUCache:
+    return TLRUCache(maxsize=1000, ttu=lambda ticker, _quote, added: added + quote_lifetime_s(ticker), timer=timer)
+
+
 # TTL Caches - Increased TTL and capacity to maximize throughput and eliminate cold-start stalls
-_quote_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=1000, ttl=120)
+_quote_cache: TLRUCache[str, dict[str, Any]] = _new_quote_cache()
 _history_cache: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=300, ttl=3600)
 # B9: symbols Yahoo has no price for; every endpoint answers 404 at once for 10 minutes instead of asking again.
 _not_found_cache: TTLCache[str, bool] = TTLCache(maxsize=500, ttl=600)
