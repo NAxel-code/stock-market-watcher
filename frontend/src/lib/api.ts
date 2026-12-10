@@ -204,6 +204,10 @@ export const loginAdminAccount = (payload: { email: string; password: string; ot
     body: JSON.stringify(payload),
   })
 
+/** SEC4: ends the session on the server, so a copy of the token stops working. */
+export const logoutAccount = (): Promise<{ status: string }> =>
+  apiFetch<{ status: string }>('/api/v1/auth/logout', { method: 'POST' })
+
 export const fetchCurrentUser = (): Promise<AuthUserProfile> =>
   apiFetch<AuthUserProfile>('/api/v1/auth/me')
 

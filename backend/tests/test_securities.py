@@ -51,7 +51,7 @@ def test_get_security_detail():
     assert res_404.status_code == 404
 
 
-def test_upsert_security():
+def test_upsert_security(as_admin):
     payload = {
         "ticker": "TEST.SI",
         "name": "Test Singapore Equity",

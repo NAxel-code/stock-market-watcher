@@ -6,14 +6,12 @@ How TetraHedge is built, checked and deployed (#41).
 
 | Step | Where | What has to pass |
 |---|---|---|
-| PR opened or updated | GitHub Actions *Test and Build Pipeline* | `backend-test` (ruff, pytest incl. the `api.gen.ts` contract check), `frontend-test` (eslint, typecheck, Vitest, `next build`, client-bundle secret check), `secret-scan` (gitleaks). `dependency-audit` reports only. |
+| PR opened or updated | GitHub Actions *Test and Build Pipeline* | `backend-test` (ruff, pytest incl. the `api.gen.ts` contract check), `frontend-test` (eslint, typecheck, Vitest, `next build`, client-bundle secret check), `smoke` (the PR's API and web app run on the GitHub runner: the six-ticker smoke test `scripts/smoke_test.py`, then the Playwright suite `frontend/e2e`, which reports only until it has proven stable), `secret-scan` (gitleaks). `dependency-audit` reports only. |
 | | GitHub Actions *CodeQL* | Python and TypeScript analysis. Findings appear under Security > Code scanning. |
-| | Vercel (Git integration) | A preview deployment of the PR: check `Vercel`. |
-| | GitHub Actions *Smoke test* | The six-ticker smoke test (`scripts/smoke_test.py`) against that preview: check `smoke`. |
-| | GitHub Actions *E2E* | The Playwright suite (`frontend/e2e`) against that preview: check `e2e`. It reports only until it has proven stable; then make it required. |
+| | Vercel (Git integration) | A preview deployment of the PR: check `Vercel`. No test loads it: every page it serves counts towards the plan's monthly CPU (Hobby: 4 h, shared with production; over it, Vercel pauses the site). |
 | Merge to `master` | branch protection | The required checks above. |
 | Push to `master` | Vercel | Builds production. With **Deployment Checks** turned on (see below), the production domain moves to it only after `backend-test` and `frontend-test` pass on that commit. |
-| Production is live | GitHub Actions *Smoke test* | The smoke test against production. If it fails, the workflow opens (or comments on) an issue labelled `production-smoke`. |
+| Production is live | GitHub Actions *Production smoke test* | The smoke test against production: check `production-smoke`. If it fails, the workflow opens (or comments on) an issue labelled `production-smoke`. |
 
 The backend is the Vercel `backend` service (`vercel.json` sends `/api/*` to FastAPI). `backend/Dockerfile` and `docker-compose.yml` are for local runs only.
 
@@ -53,7 +51,7 @@ This lists **names only**. Values live in Vercel (Project → Settings → Envir
 
 | Name | Used by |
 |---|---|
-| `VERCEL_AUTOMATION_BYPASS_SECRET` | Smoke and e2e tests against protected Vercel deployments (Vercel → Deployment Protection → Protection Bypass for Automation). |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | The production smoke test, and local runs against protected Vercel deployments (Vercel → Deployment Protection → Protection Bypass for Automation). |
 | `GITHUB_TOKEN` (automatic) | gitleaks, and the issue the production smoke test opens. |
 
 Secret scanning and push protection are on for the repository.

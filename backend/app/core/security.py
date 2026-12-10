@@ -8,12 +8,14 @@ import os
 import re
 import secrets
 import struct
+import threading
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated
 
+import jwt
 from fastapi import Depends, Header, HTTPException
-from jose import JWTError, jwt
 
 from app.core.config import settings
 
@@ -24,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
+ADMIN_TOKEN_EXPIRE_MINUTES = 60 * 12  # SEC4: one working day
 STREAM_TICKET_TTL_SECONDS = 300
 _STREAM_SCOPE = "stream"
 _EPHEMERAL_DEV_SECRET: str | None = None
@@ -70,18 +73,27 @@ def verify_password(password: str, stored_hash: str) -> bool:
 def create_access_token(user_id: str, email: str, role: str = "user") -> str:
     """Create a signed JWT access token scoped to user_id."""
     now = datetime.now(UTC)
+    minutes = ADMIN_TOKEN_EXPIRE_MINUTES if role == "admin" else ACCESS_TOKEN_EXPIRE_MINUTES
     payload = {
         "sub": user_id,
         "email": email,
         "role": role,
+        "jti": uuid.uuid4().hex,
         "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp()),
+        "exp": int((now + timedelta(minutes=minutes)).timestamp()),
     }
     return jwt.encode(payload, _get_jwt_secret(), algorithm=ALGORITHM)
 
 
+def _session_id(payload: dict) -> str:
+    """The token's own ID; tokens issued before SEC4 have none and are named by user and issue time."""
+    return str(payload.get("jti") or f"{payload.get('sub')}:{payload.get('iat')}")
+
+
 def decode_access_token(token: str) -> dict[str, str] | None:
-    """Validate and decode a Bearer JWT access token."""
+    """Validate and decode a Bearer JWT access token. A signed-out session is refused (SEC4)."""
+    from app.db import store as store_module
+
     try:
         payload = jwt.decode(token, _get_jwt_secret(), algorithms=[ALGORITHM])
         if payload.get("scope") == _STREAM_SCOPE:
@@ -90,9 +102,19 @@ def decode_access_token(token: str) -> dict[str, str] | None:
         email = payload.get("email", "")
         if not isinstance(user_id, str) or not user_id:
             return None
-        return {"id": user_id, "email": str(email)}
-    except JWTError:
+        if store_module.store.is_session_revoked(_session_id(payload)):
+            return None
+        return {"id": user_id, "email": str(email), "role": str(payload.get("role", "user"))}
+    except jwt.PyJWTError:
         return None
+
+
+def revoke_access_token(token: str) -> None:
+    """End the session behind a valid access token (SEC4)."""
+    from app.db import store as store_module
+
+    payload = jwt.decode(token, _get_jwt_secret(), algorithms=[ALGORITHM])
+    store_module.store.revoke_session(_session_id(payload), int(payload["exp"]))
 
 
 def create_stream_ticket(owner_id: str) -> str:
@@ -115,7 +137,7 @@ def decode_stream_ticket(ticket: str) -> str | None:
     """Owner ID from a valid stream ticket; None for anything else, login tokens included."""
     try:
         payload = jwt.decode(ticket, _get_jwt_secret(), algorithms=[ALGORITHM])
-    except JWTError:
+    except jwt.PyJWTError:
         return None
     owner = payload.get("owner")
     if payload.get("scope") != _STREAM_SCOPE or not isinstance(owner, str) or not owner:
@@ -172,6 +194,7 @@ def get_authenticated_user(
 ADMIN_MIN_PASSWORD_LENGTH = 12
 TOTP_STEP_SECONDS = 30
 _last_admin_totp_step = -1
+_totp_lock = threading.Lock()
 
 
 def totp_code(secret_b32: str, at: float | None = None) -> str:
@@ -195,21 +218,27 @@ def verify_admin_totp(code: str) -> None:
     if not secret:
         raise HTTPException(status_code=503, detail="Two-factor login is not set up on this server")
     now_step = int(time.time() // TOTP_STEP_SECONDS)
-    for step in (now_step - 1, now_step, now_step + 1):
-        if step > _last_admin_totp_step and hmac.compare_digest(_hotp(secret, step), code):
-            _last_admin_totp_step = step
-            return
+    with _totp_lock:  # SEC3: check and mark as one step, or two simultaneous requests both use the code
+        for step in (now_step - 1, now_step, now_step + 1):
+            if step > _last_admin_totp_step and hmac.compare_digest(_hotp(secret, step), code):
+                _last_admin_totp_step = step
+                return
     raise HTTPException(status_code=401, detail="Invalid two-factor code")
+
+
+def is_admin_session(claims: dict[str, str], user: dict | None) -> bool:
+    """SEC3: the account is admin now, and this session came from the admin sign-in. A session opened before
+    the account was promoted never passed the second factor, so it stays a user session."""
+    return bool(user) and user.get("role") == "admin" and claims.get("role") == "admin"
 
 
 def require_admin(
     claims: Annotated[dict[str, str], Depends(get_authenticated_user)],
 ) -> dict[str, str]:
-    """FastAPI dependency allowing only accounts whose current DB role is admin."""
+    """FastAPI dependency allowing only admin sessions of accounts whose current DB role is admin."""
     from app.db import store as store_module
 
-    user = store_module.store.get_user_by_id(claims["id"])
-    if not user or user.get("role") != "admin":
+    if not is_admin_session(claims, store_module.store.get_user_by_id(claims["id"])):
         raise HTTPException(status_code=403, detail="Admin access required")
     return claims
 

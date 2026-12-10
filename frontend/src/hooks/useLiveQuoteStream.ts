@@ -16,6 +16,9 @@ interface StreamQuotesPayload {
 /**
  * Connects to the backend real-time SSE quote hub (`EventSource`) and hydrates
  * React Query caches & UI store state without redundant HTTP polling loops.
+ *
+ * A hidden tab holds no stream (CPU2: the server is billed for it), unless a price alert is
+ * waiting: the server only checks alerts while their owner's stream is open.
  */
 export function useLiveQuoteStream(tickers: string[], enabled: boolean = true): void {
   const queryClient = useQueryClient()
@@ -38,10 +41,10 @@ export function useLiveQuoteStream(tickers: string[], enabled: boolean = true): 
 
     ensureClientWorkspaceId()
     const tickerList = tickerKey.split(',')
-    setStreamStatus('connecting')
 
     let es: EventSource | null = null
-    let cancelled = false
+    let running = false
+    let attempt = 0 // a ticket that arrives for an older attempt opens nothing
     let retryTimer: number | undefined
 
     const applyPayload = (raw: string) => {
@@ -139,13 +142,14 @@ export function useLiveQuoteStream(tickers: string[], enabled: boolean = true): 
     }
 
     const connect = async () => {
+      const mine = ++attempt
       let ticket: string | null = null
       try {
         ticket = (await fetchStreamTicket()).ticket
       } catch {
         // No ticket: the stream still carries quotes and FX, just no alerts.
       }
-      if (cancelled) return
+      if (mine !== attempt) return
       try {
         es = new EventSource(getStreamQuotesUrl(tickerList, ticket))
       } catch {
@@ -162,12 +166,35 @@ export function useLiveQuoteStream(tickers: string[], enabled: boolean = true): 
       retryTimer = window.setTimeout(() => void connect(), delayMs)
     }
 
-    void connect()
-
-    return () => {
-      cancelled = true
+    const stop = () => {
+      running = false
+      attempt += 1
       window.clearTimeout(retryTimer)
       es?.close()
+      es = null
+    }
+
+    const sync = () => {
+      const wanted = !document.hidden || useUIStore.getState().alerts.some((a) => a.is_active)
+      if (wanted === running) return
+      if (wanted) {
+        running = true
+        setStreamStatus('connecting')
+        void connect()
+      } else {
+        stop()
+        setStreamStatus('polling')
+      }
+    }
+
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    const unsubscribe = useUIStore.subscribe(sync)
+
+    return () => {
+      document.removeEventListener('visibilitychange', sync)
+      unsubscribe()
+      stop()
     }
   }, [tickerKey, enabled, queryClient, setStreamStatus, setLastStreamTickAt, setFXRates, addTriggeredAlert])
 }

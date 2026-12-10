@@ -2,6 +2,9 @@
 
 from collections import defaultdict
 from datetime import UTC, datetime
+from threading import Lock
+
+from cachetools import TTLCache
 
 from app.models.schemas import (
     LayerStockRow,
@@ -16,13 +19,29 @@ from app.services import yahoo_finance as yf_service
 from app.services.fx import FXUnavailable
 from app.services.market_universe import MarketParam, items_for, market_of
 
+# One fetch of a universe costs 5-11 s, and Movers, Sectors and the screener all need the same rows.
+_rows_cache: TTLCache[str, tuple[list[LayerStockRow], int, str]] = TTLCache(maxsize=4, ttl=300)
+_rows_locks: dict[str, Lock] = defaultdict(Lock)
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def get_layer_rows(market: MarketParam) -> tuple[list[LayerStockRow], int]:
-    """Live quotes for a market universe as rows; returns (rows, universe size)."""
+def get_layer_rows(market: MarketParam) -> tuple[list[LayerStockRow], int, str]:
+    """Quotes for a market universe as rows, kept for 5 minutes; returns (rows, universe size, when fetched)."""
+    with _rows_locks[market]:
+        cached = _rows_cache.get(market)
+        if cached is None:
+            fetched_at = _now()
+            rows, size = _fetch_layer_rows(market)
+            cached = rows, size, fetched_at
+            if len(rows) >= 0.9 * size:  # a fetch Yahoo mostly refused is tried again by the next request
+                _rows_cache[market] = cached
+        return cached
+
+
+def _fetch_layer_rows(market: MarketParam) -> tuple[list[LayerStockRow], int]:
     items = items_for(market)
     meta = {item.ticker: item for item in items}
     quotes: list[StockQuoteResponse] = yf_service.get_batch_quotes(list(meta))
@@ -51,11 +70,11 @@ def get_layer_rows(market: MarketParam) -> tuple[list[LayerStockRow], int]:
 
 
 def get_movers(market: MarketParam, limit: int = 8) -> MoversResponse:
-    rows, size = get_layer_rows(market)
+    rows, size, as_of = get_layer_rows(market)
     by_change = sorted(rows, key=lambda r: r.change_percent, reverse=True)
     return MoversResponse(
         market=market,
-        as_of=_now(),
+        as_of=as_of,
         universe_size=size,
         gainers=[r for r in by_change if r.change_percent > 0][:limit],
         losers=[r for r in reversed(by_change) if r.change_percent < 0][:limit],
@@ -81,7 +100,7 @@ def _cap_weighted(members: list[LayerStockRow], caps: dict[str, float | None]) -
 
 
 def get_sectors(market: MarketParam) -> SectorsResponse:
-    rows, _ = get_layer_rows(market)
+    rows, _, as_of = get_layer_rows(market)
     grouped: dict[str, list[LayerStockRow]] = defaultdict(list)
     for r in rows:
         grouped[r.sector].append(r)
@@ -105,7 +124,7 @@ def get_sectors(market: MarketParam) -> SectorsResponse:
             )
         )
     sectors.sort(key=lambda s: (s.avg_change_percent is not None, s.avg_change_percent or 0.0), reverse=True)
-    return SectorsResponse(market=market, as_of=_now(), sectors=sectors)
+    return SectorsResponse(market=market, as_of=as_of, sectors=sectors)
 
 
 def get_screener(
@@ -115,7 +134,7 @@ def get_screener(
     sector: str | None = None,
 ) -> ScreenerResponse:
     """Filter the universe. `max_from_high` is a negative % (e.g. -20 = at least 20% below the 52w high)."""
-    rows, size = get_layer_rows(market)
+    rows, size, as_of = get_layer_rows(market)
 
     def keep(r: LayerStockRow) -> bool:
         if max_from_high is not None and (r.distance_from_52w_high is None or r.distance_from_52w_high > max_from_high):
@@ -132,7 +151,7 @@ def get_screener(
     )
     return ScreenerResponse(
         market=market,
-        as_of=_now(),
+        as_of=as_of,
         universe_size=size,
         filters={"max_from_high": max_from_high, "min_change": min_change, "sector": sector},
         rows=matched,

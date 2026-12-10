@@ -12,7 +12,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 import { AUTH_TOKEN_KEY } from '@/lib/api'
 import { useLiveQuoteStream } from './useLiveQuoteStream'
 import { useUIStore } from '@/stores/useUIStore'
-import type { StockQuote } from '@/types/stock'
+import type { PriceAlert, StockQuote } from '@/types/stock'
 
 function StreamHarness({ tickers }: { tickers: string[] }) {
   useLiveQuoteStream(tickers, true)
@@ -21,6 +21,7 @@ function StreamHarness({ tickers }: { tickers: string[] }) {
 
 class MockEventSource {
   static latest: MockEventSource | null = null
+  static opened = 0
   url: string
   listeners: Record<string, Array<(e: MessageEvent) => void>> = {}
   onopen: (() => void) | null = null
@@ -30,6 +31,7 @@ class MockEventSource {
   constructor(url: string) {
     this.url = url
     MockEventSource.latest = this
+    MockEventSource.opened += 1
   }
 
   addEventListener(event: string, cb: (e: MessageEvent) => void) {
@@ -54,12 +56,14 @@ describe('useLiveQuoteStream hook', () => {
 
   beforeEach(() => {
     MockEventSource.latest = null
+    MockEventSource.opened = 0
     fetchStreamTicket.mockReset()
     fetchStreamTicket.mockResolvedValue({ ticket: 'stream-ticket-1', expires_in: 300 })
-    useUIStore.setState({ streamStatus: 'polling', triggeredAlerts: [] })
+    useUIStore.setState({ streamStatus: 'polling', triggeredAlerts: [], alerts: [] })
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     globalThis.EventSource = originalEventSource
   })
 
@@ -142,5 +146,74 @@ describe('useLiveQuoteStream hook', () => {
     expect(useUIStore.getState().fxRates['USD/SGD']).toBe(1.342)
     expect(useUIStore.getState().triggeredAlerts).toHaveLength(1)
     expect(useUIStore.getState().triggeredAlerts[0].ticker).toBe('AAPL')
+  })
+
+  // CPU2: Vercel bills the server for every second a tab nobody looks at keeps its stream open.
+  const setHidden = (hidden: boolean) => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+  }
+
+  const activeAlert: PriceAlert = {
+    id: 'a-1',
+    ticker: 'AAPL',
+    target_price: 250,
+    condition: 'ABOVE',
+    is_active: true,
+    created_at: '2026-12-01T00:00:00Z',
+  }
+
+  const renderStream = () => {
+    globalThis.EventSource = MockEventSource as unknown as typeof EventSource
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <StreamHarness tickers={['AAPL']} />
+      </QueryClientProvider>
+    )
+  }
+
+  it('closes the stream when the tab is hidden and reopens it when the tab is shown again', async () => {
+    renderStream()
+    await waitFor(() => expect(MockEventSource.opened).toBe(1))
+
+    setHidden(true)
+    expect(MockEventSource.latest!.closed).toBe(true)
+    expect(MockEventSource.opened).toBe(1)
+
+    setHidden(false)
+    await waitFor(() => expect(MockEventSource.opened).toBe(2))
+    expect(MockEventSource.latest!.closed).toBe(false)
+  })
+
+  it('opens no stream in a tab that starts hidden, until it is shown', async () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    renderStream()
+    await act(async () => {})
+    expect(fetchStreamTicket).not.toHaveBeenCalled()
+    expect(MockEventSource.opened).toBe(0)
+
+    setHidden(false)
+    await waitFor(() => expect(MockEventSource.opened).toBe(1))
+  })
+
+  it('opens no stream when the tab is hidden while its ticket is on the way', async () => {
+    let deliver: (t: { ticket: string }) => void = () => {}
+    fetchStreamTicket.mockReturnValue(new Promise((resolve) => (deliver = resolve)))
+    renderStream()
+    setHidden(true)
+    await act(async () => deliver({ ticket: 'late' }))
+    expect(MockEventSource.opened).toBe(0)
+  })
+
+  it('keeps the stream of a hidden tab while a price alert is waiting, because the server checks alerts there', async () => {
+    useUIStore.setState({ alerts: [activeAlert] })
+    renderStream()
+    await waitFor(() => expect(MockEventSource.opened).toBe(1))
+
+    setHidden(true)
+    expect(MockEventSource.latest!.closed).toBe(false)
+
+    act(() => useUIStore.setState({ alerts: [{ ...activeAlert, is_active: false }] }))
+    expect(MockEventSource.latest!.closed).toBe(true)
   })
 })

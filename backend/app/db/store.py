@@ -5,6 +5,7 @@ import os
 import sqlite3
 import tempfile
 import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -107,6 +108,17 @@ class PersistenceStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_alerts_owner_active ON price_alerts(owner_id, is_active);
                 CREATE INDEX IF NOT EXISTS idx_alerts_active ON price_alerts(is_active);
+
+                CREATE TABLE IF NOT EXISTS sign_in_attempts (
+                    key TEXT NOT NULL,
+                    at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_sign_in_attempts ON sign_in_attempts(key, at);
+
+                CREATE TABLE IF NOT EXISTS revoked_sessions (
+                    id TEXT PRIMARY KEY,
+                    expires_at INTEGER NOT NULL
+                );
                 """
             )
             user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
@@ -181,6 +193,47 @@ class PersistenceStore:
             )
             conn.commit()
         return {**existing, "role": "admin", "password_hash": password_hash}
+
+    def reserve_sign_in_attempt(self, key: str, limit: int, window_s: int) -> int | None:
+        """SEC1: count an attempt before its password is checked, so parallel guesses cannot slip past the
+        limit. Returns None when allowed, otherwise the seconds until the next attempt is."""
+        now = time.time()
+        with self._lock, self._connect() as conn:
+            # The DELETE takes the write lock first, so the count below is safe across processes too.
+            conn.execute("DELETE FROM sign_in_attempts WHERE at <= ?", (now - window_s,))
+            count, oldest = conn.execute(
+                "SELECT COUNT(*), MIN(at) FROM sign_in_attempts WHERE key = ?", (key,)
+            ).fetchone()
+            if count >= limit:
+                return max(1, int(oldest + window_s - now) + 1)
+            conn.execute("INSERT INTO sign_in_attempts (key, at) VALUES (?, ?)", (key, now))
+            conn.commit()
+        return None
+
+    def clear_sign_in_attempts(self, account_key: str, address_key: str | None) -> None:
+        """After a successful sign-in: forget the account's attempts and this one attempt of the address."""
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM sign_in_attempts WHERE key = ?", (account_key,))
+            if address_key:
+                conn.execute(
+                    "DELETE FROM sign_in_attempts WHERE rowid = "
+                    "(SELECT rowid FROM sign_in_attempts WHERE key = ? ORDER BY at DESC LIMIT 1)",
+                    (address_key,),
+                )
+            conn.commit()
+
+    def revoke_session(self, session_id: str, expires_at: int) -> None:
+        """SEC4: remember a signed-out session until its token would have expired anyway."""
+        with self._lock, self._connect() as conn:
+            conn.execute("DELETE FROM revoked_sessions WHERE expires_at <= ?", (int(time.time()),))
+            conn.execute(
+                "INSERT OR IGNORE INTO revoked_sessions (id, expires_at) VALUES (?, ?)", (session_id, expires_at)
+            )
+            conn.commit()
+
+    def is_session_revoked(self, session_id: str) -> bool:
+        with self._lock, self._connect() as conn:
+            return conn.execute("SELECT 1 FROM revoked_sessions WHERE id = ?", (session_id,)).fetchone() is not None
 
     def migrate_workspace_to_user(self, workspace_id: str | None, user_id: str) -> None:
         """Merge guest workspace data (watchlist, holdings, alerts, paper account) into authenticated user account."""

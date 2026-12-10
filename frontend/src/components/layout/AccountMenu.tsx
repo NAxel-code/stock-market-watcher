@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { ChevronDown, HelpCircle, LogOut, Moon, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
+import { logoutAccount } from '@/lib/api'
 import { getTranslation } from '@/lib/i18n'
 import { ADMIN_LOGIN_PATH } from '@/lib/safe-next'
 import type { DisplayCurrency } from '@/lib/currency'
@@ -83,9 +84,18 @@ export function AccountMenu() {
   const next = pathname.startsWith('/login') || pathname.startsWith(ADMIN_LOGIN_PATH) ? '' : `?next=${encodeURIComponent(pathname)}`
 
   const signOut = async () => {
+    const endedOnServer = await logoutAccount().then(() => true, () => false)
     await setAuthSession(null, null)
     setOpen(false)
-    toast.success(language === 'id' ? 'Berhasil keluar.' : 'Signed out.')
+    if (endedOnServer) {
+      toast.success(language === 'id' ? 'Berhasil keluar.' : 'Signed out.')
+    } else {
+      toast.warning(
+        language === 'id'
+          ? 'Keluar di browser ini. Server tidak mengonfirmasi akhir sesi.'
+          : 'Signed out in this browser. The server did not confirm the end of the session.'
+      )
+    }
     router.refresh()
   }
 

@@ -51,7 +51,7 @@ Source: [`market.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend
 | `GET /api/v1/market/calendar` | **`/calendar` page**: Dynamic SGT Quarter Tracker + upcoming `yfinance` earnings & ex-dividend calendar |
 | `GET /api/v1/market/models?base_currency=` | **`/models` page**: Live 10-Month SMA trend-following signals, portfolio concentration metrics, and first-order equity/FX stress tests |
 | `GET /api/v1/market/health` | Data health telemetry (cache latency, stale feed detection) |
-| `POST /api/v1/market/collect` | Manual or cron cache-warming cycle for core market feeds |
+| `POST /api/v1/market/collect` | Manual cache-warming cycle for core market feeds. **Group admin only** (401/403 otherwise) |
 
 ### 2.3 Multi-Currency Portfolio Watcher (`/api/v1/portfolio`)
 Source: [`portfolio.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/api/v1/portfolio.py)
@@ -84,7 +84,7 @@ Source: [`watchlist.py`](file:///c:/Users/User/Documents/Project/stockpulse/back
 | Router File | Endpoints | Purpose / Feature |
 | :--- | :--- | :--- |
 | [`alerts.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/api/v1/alerts.py) | `GET/POST /api/v1/alerts`, `GET /triggered`, `DELETE /{alert_id}`, `POST /evaluate` | Persistent price threshold alerts (`ABOVE` / `BELOW`) evaluated against live quotes |
-| [`securities.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/api/v1/securities.py) | `GET/POST /api/v1/securities/master`, `GET /api/v1/securities/{ticker}` | Structured security master metadata (exchange, sector, asset type) |
+| [`securities.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/api/v1/securities.py) | `GET/POST /api/v1/securities/master`, `GET /api/v1/securities/{ticker}` | Structured security master metadata (exchange, sector, asset type). `POST` is **Group admin only** |
 | [`stream.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/api/v1/stream.py) | `GET /api/v1/stream/quotes` (SSE), `WS /api/v1/stream/ws` | Real-time streaming snapshots, delta price ticks, FX cross-rates, and instant server-side alert push notifications |
-| [`auth.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/api/v1/auth.py) | `POST /api/v1/auth/register`, `POST /login`, `GET /me` | Optional cloud account authentication with automatic guest-workspace migration (`watchlist`, `portfolio`, `alerts`) |
+| [`auth.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/api/v1/auth.py) | `POST /api/v1/auth/register`, `POST /login`, `POST /admin/login`, `POST /logout`, `GET /me` | Optional cloud account authentication with automatic guest-workspace migration (`watchlist`, `portfolio`, `alerts`). `POST /logout` revokes the session on the server. Too many sign-in attempts answer 429 with `Retry-After` |
 | [`main.py`](file:///c:/Users/User/Documents/Project/stockpulse/backend/app/main.py) | `GET /api/v1/health` | Service liveness check for Vercel, Cloud Run, and uptime monitors |
