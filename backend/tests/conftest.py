@@ -10,6 +10,16 @@ def client() -> TestClient:
     return TestClient(app)
 
 
+@pytest.fixture
+def as_admin():
+    """Act as a signed-in admin, for tests of what an admin endpoint does rather than who may call it."""
+    from app.core.security import require_admin
+
+    app.dependency_overrides[require_admin] = lambda: {"id": "admin", "email": "admin@stockpulse.test", "role": "admin"}
+    yield
+    app.dependency_overrides.pop(require_admin, None)
+
+
 @pytest.fixture(autouse=True)
 def _fresh_fx_snapshot():
     """The FX snapshot is cached for 60 s; a test that mocks Yahoo must not leak its legs into the next."""

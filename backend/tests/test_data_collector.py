@@ -42,7 +42,7 @@ def test_market_health_telemetry():
     assert "primary_source" in data["metrics"]
 
 
-def test_trigger_data_collection():
+def test_trigger_data_collection(as_admin):
     response = client.post("/api/v1/market/collect")
     assert response.status_code == 200
     data = response.json()

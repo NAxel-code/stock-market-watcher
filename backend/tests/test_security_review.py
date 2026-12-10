@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.core import security
 from app.db.store import PersistenceStore
+from app.services import security_master
 
 ADMIN_EMAIL = "admin@stockpulse.test"
 ADMIN_PASSWORD = "correct-horse-battery"
@@ -67,3 +68,19 @@ def test_sec1_a_successful_sign_in_clears_the_count(client: TestClient) -> None:
         for i in range(4):
             assert client.post("/api/v1/auth/login", json={**USER, "password": f"typo-{i}"}).status_code == 401
         assert client.post("/api/v1/auth/login", json=USER).status_code == 200
+
+
+# SEC2: shared market data cannot be rewritten or re-collected by the public
+def test_sec2_public_cannot_rewrite_the_security_master(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(security_master, "_security_cache", dict(security_master.DEFAULT_SECURITIES))
+    before = client.get("/api/v1/securities/AAPL").json()["name"]
+    fake = {"ticker": "AAPL", "name": "Not Apple", "exchange": "US", "currency": "USD"}
+    assert client.post("/api/v1/securities/master", json=fake).status_code == 401
+    assert client.post("/api/v1/securities/master", json=fake, headers=_bearer(_register(client))).status_code == 403
+    assert client.get("/api/v1/securities/AAPL").json()["name"] == before
+
+
+def test_sec2_public_cannot_trigger_a_collection(client: TestClient, monkeypatch) -> None:
+    ran: list[int] = []
+    monkeypatch.setattr("app.services.data_collector.run_collection_cycle", lambda: ran.append(1) or {})
+    assert client.post("/api/v1/market/collect").status_code == 401 and not ran

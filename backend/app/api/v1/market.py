@@ -70,9 +70,9 @@ def get_data_health(response: Response):
     return data_collector.get_health_telemetry()
 
 
-@router.post("/collect")
+@router.post("/collect", dependencies=[Depends(require_admin)])
 def trigger_data_collection():
-    """Manual or scheduled cron trigger for market data collection and cache warming."""
+    """Manual trigger for market data collection and cache warming (admin only, SEC2)."""
     return data_collector.run_collection_cycle()
 
 

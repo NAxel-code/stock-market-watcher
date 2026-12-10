@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
+from app.core.security import require_admin
 from app.models.schemas import SecurityMasterItem, SecurityMasterResponse
 from app.services import security_master
 
@@ -36,7 +37,7 @@ def get_security_detail(ticker: str, response: Response):
     return sec
 
 
-@router.post("/master", response_model=SecurityMasterItem)
+@router.post("/master", response_model=SecurityMasterItem, dependencies=[Depends(require_admin)])
 def upsert_security_item(item: SecurityMasterItem):
-    """Upsert or register a security in the master catalog."""
+    """Upsert or register a security in the master catalog every visitor reads (admin only, SEC2)."""
     return security_master.upsert_security(item)
