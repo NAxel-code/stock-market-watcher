@@ -4,8 +4,8 @@ version = "1.0.0"
 description = "TetraHedge FastAPI Backend"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi==0.165.2",
-    "uvicorn[standard]==0.55.0",
+    "fastapi==0.168.0",
+    "uvicorn[standard]==0.56.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "yfinance>=1.0.0",
