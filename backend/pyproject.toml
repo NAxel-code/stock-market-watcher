@@ -11,7 +11,7 @@ dependencies = [
     "yfinance>=1.0.0",
     "exchange_calendars==4.13.4",
     "httpx>=0.25.2,<0.28",
-    "cachetools==5.3.3",
+    "cachetools==8.0.5",
     "supabase>=2.7.0",
     "PyJWT==2.15.1",
     "slowapi==0.1.10",
